@@ -202,3 +202,20 @@ Validation:
 - `uv run pytest -q`
 
 Result: all checks passed.
+
+## 2026-04-21: Modal Adapter Import Crashloop Stabilized
+
+I reproduced the crashlooping behaviour and traced it to two local entrypoint issues:
+
+- Modal SDK in this workspace is `1.4.2`, which does not expose `modal.gpu`, so importing `modal.gpu` at module import time crashes app startup.
+- A stale cached Modal app version still used an older mount where `cusorl` imports were resolved too early, causing `ModuleNotFoundError` at deployment time.
+
+I switched the adapter to the string-based `gpu` argument (`"H100"`), removed the `modal.gpu` import, and kept the Modal layer thin so core logic remains importable.
+
+I re-ran the end-to-end GSM8K run to validate:
+
+- command: `uv run modal run examples/modal_gsm8k_adapter.py::main --run-id gsm8k-qwen-verify-3 --hf-model-id Qwen/Qwen2.5-0.5B --hf-device cpu --episodes-per-iteration 1 --max-iterations 1 --max-examples 2`
+- output now shows startup, Hugging Face dataset/model download traces, and iteration metrics in-app logs.
+- result: completed `RunResult` with `state=completed`, `iterations=1`, and a promoted adapter version.
+
+I also checked `modal app logs` on the run and confirmed logs were emitted from a successful training flow.

@@ -21,6 +21,7 @@ This doc set turns the ideas in `~/projects/monarchlearning` and `~/projects/mul
 10. [09-hf-megatron-sglang-implementation.md](./09-hf-megatron-sglang-implementation.md)
 11. [10-dedicated-deployment-adapter.md](./10-dedicated-deployment-adapter.md)
 12. [11-modal-run-example.md](./11-modal-run-example.md)
+13. [12-gsm8k-runbook.md](./12-gsm8k-runbook.md)
 
 ## Design inputs from the local repos
 

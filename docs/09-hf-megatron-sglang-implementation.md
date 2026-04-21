@@ -134,6 +134,78 @@ That command exercises:
 If you want a larger model family (e.g. around 0.6B), change `--hf-model-id` and reduce
 `--max-sequence-length`/`--batch-size` to control memory use.
 
+## How reward is used today
+
+Reward is a pure scoring function from rollout to scalar reward:
+
+- `ExperimentRunner` iterates over generated `RolloutChoice` items.
+- For each choice it calls `reward_function.score(prompt, action, metadata)`.
+- `RolloutEpisode.reward` stores that value.
+- Learners consume episode rewards and convert them to `mean_reward` / losses via GRPO/GSPO logic.
+
+The built-in defaults are synthetic:
+- backend `"hf"` currently defaults to the exact prompt match set:
+  - `"Return only 'yes':" -> yes`
+  - `"Return only 'no':" -> no`
+  - `"Answer with either yes or no." -> yes`
+
+For GSM8K you replace this with `NumericAnswerReward`, keyed by prompt.
+
+## GSM8K workflow (importable)
+
+Use this path when you want number-checking rewards on GSM8K math outputs:
+
+```python
+from cusorl import (
+    TrainingOptions,
+    build_gsm8k_task_bundle,
+    run_training,
+    NumericAnswerReward,
+)
+
+prompts, target_actions, expectations = build_gsm8k_task_bundle(
+    max_examples=16,
+    split="train",
+    seed=17,
+)
+result = run_training(
+    options=TrainingOptions(
+        tenant_id="gsm8k-tenant",
+        project_id="gsm8k-project",
+        base_model_family="qwen2_5_0_5b",
+        base_checkpoint_hash="sha256:qwen2.5-0.5b",
+        run_id="gsm8k-qwen-demo",
+        algorithm="grpo",
+        episodes_per_iteration=4,
+        max_iterations=2,
+        backend="hf",
+        rollout_backend="local",
+        hf_model_id="Qwen/Qwen2.5-0.5B",
+        prompts=prompts,
+        target_actions=target_actions,
+    ),
+    reward_function=NumericAnswerReward(expectations=expectations, default=0.0),
+)
+print(f"mean_reward={result.metrics[-1].mean_reward:.4f}")
+```
+
+There is also a Modal entrypoint that keeps this same contract and only assembles the GSM8K task/reward in the worker:
+
+```bash
+source ~/.codex/modal.env
+export MODAL_ENVIRONMENT=peyton-agents
+uv run modal run examples/modal_gsm8k_adapter.py::main \
+  --run-id gsm8k-qwen6b \
+  --hf-model-id Qwen/Qwen2.5-0.6B \
+  --hf-device cpu \
+  --max-examples 16 \
+  --episodes-per-iteration 2 \
+  --max-iterations 2
+```
+
+Set `--dataset-path` to a local JSON/JSONL file with `question` and `answer` fields to avoid
+remote dataset download.
+
 ## Programmatic entrypoint
 
 The CLI now delegates into a small Python API so orchestration work can be launched from

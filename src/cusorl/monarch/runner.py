@@ -299,6 +299,7 @@ class ExperimentRunner:
         )
         if existing is not None:
             try:
+                self._validate_manifest_compatibility(spec=spec, manifest=existing)
                 self._restore_learner_from_manifest(spec=spec, manifest=existing)
                 return existing
             except ValueError:
@@ -323,6 +324,27 @@ class ExperimentRunner:
         self.config.registry.register(seed_manifest)
         self.config.modal_runtime.refresh_adapter(seed_manifest)
         return seed_manifest
+
+    @staticmethod
+    def _validate_manifest_compatibility(
+        *,
+        spec: RunSpec,
+        manifest: AdapterManifest,
+    ) -> None:
+        if manifest.base_model_family != spec.base_model_family:
+            raise ValueError("Active adapter base model family mismatch")
+        if manifest.base_checkpoint_hash != spec.base_checkpoint_hash:
+            raise ValueError("Active adapter base checkpoint mismatch")
+        if manifest.lora.rank != spec.lora_rank:
+            raise ValueError("Active adapter LoRA rank mismatch")
+        if manifest.lora.alpha != spec.lora_alpha:
+            raise ValueError("Active adapter LoRA alpha mismatch")
+        if manifest.lora.dropout != spec.lora_dropout:
+            raise ValueError("Active adapter LoRA dropout mismatch")
+        if tuple(manifest.lora.target_modules) != tuple(spec.lora_target_modules):
+            raise ValueError("Active adapter LoRA target module mismatch")
+        if manifest.state != AdapterLifecycleState.ACTIVE:
+            raise ValueError("Active adapter is not active")
 
     def _restore_learner_from_manifest(
         self,

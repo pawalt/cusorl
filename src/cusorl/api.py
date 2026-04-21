@@ -71,6 +71,7 @@ def build_run_spec(
     batch_size: int | None,
     resume: bool,
     rollout_group_key: str = "prompt",
+    lora_target_modules: Sequence[str] | None = None,
     metadata: Mapping[str, Any] | None = None,
     adapter_version_prefix: str | None = None,
 ) -> RunSpec:
@@ -107,6 +108,11 @@ def build_run_spec(
         batch_size=batch_size,
         algorithm_group_size=algorithm_group_size,
         resume=resume,
+        lora_target_modules=(
+            tuple(lora_target_modules)
+            if lora_target_modules is not None
+            else HF_DEFAULT_TARGET_MODULES
+        ),
         rollout_group_key=rollout_group_key,
         adapter_version_prefix=adapter_version_prefix,
         metadata=dict(metadata or {}),
@@ -338,6 +344,12 @@ def run_training(
 
 
 def _build_spec_from_options(options: TrainingOptions) -> RunSpec:
+    base_checkpoint_hash = options.base_checkpoint_hash
+    if (
+        options.backend == "hf"
+        and base_checkpoint_hash in {"sha256:demo", "sha256:base"}
+    ):
+        base_checkpoint_hash = f"hf:{options.hf_model_id}"
     prompts = tuple(options.prompts) if options.prompts is not None else (
         HF_DEFAULT_PROMPTS
         if options.backend == "hf"
@@ -356,7 +368,7 @@ def _build_spec_from_options(options: TrainingOptions) -> RunSpec:
         tenant_id=options.tenant_id,
         project_id=options.project_id,
         base_model_family=options.base_model_family,
-        base_checkpoint_hash=options.base_checkpoint_hash,
+        base_checkpoint_hash=base_checkpoint_hash,
         run_id=options.run_id,
         run_seed=options.run_seed,
         algorithm=options.algorithm,
@@ -373,6 +385,11 @@ def _build_spec_from_options(options: TrainingOptions) -> RunSpec:
         batch_size=options.batch_size,
         resume=options.resume,
         rollout_group_key=options.rollout_group_key,
+        lora_target_modules=(
+            tuple(options.hf_lora_target_modules)
+            if options.backend == "hf"
+            else ("qkv",)
+        ),
         metadata=dict(options.metadata or {}),
         adapter_version_prefix=options.adapter_version_prefix,
     )

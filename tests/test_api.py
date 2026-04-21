@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cusorl.api import TrainingOptions, run_training
+from cusorl.api import TrainingOptions, _build_spec_from_options, run_training
 from cusorl.learning.interfaces import LearnerProtocol
 from cusorl.learning.trajectory import RolloutChoice
 from cusorl.monarch.models import LearningAlgorithm, RunSpec
@@ -169,3 +169,21 @@ def test_run_training_rejects_run_spec_without_dependencies() -> None:
     # API should force explicit injection when callers pass a pre-built run spec.
     with pytest.raises(ValueError, match="When run_spec is provided"):
         run_training(run_spec=run_spec)
+
+
+def test_build_spec_uses_hf_model_id_for_checkpoint_hash() -> None:
+    options = TrainingOptions(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        base_model_family="qwen2.5",
+        backend="hf",
+        run_id="hf-checksum",
+        hf_model_id="org/research-model",
+        episodes_per_iteration=1,
+        max_iterations=1,
+    )
+
+    spec = _build_spec_from_options(options)
+
+    assert spec.base_checkpoint_hash == "hf:org/research-model"
+    assert spec.lora_target_modules == options.hf_lora_target_modules
