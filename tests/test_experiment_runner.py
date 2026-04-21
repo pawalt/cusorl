@@ -200,6 +200,29 @@ def test_existing_active_is_archived_when_promoted(tmp_path) -> None:
     assert archived[0].state == AdapterLifecycleState.ARCHIVED
 
 
+def test_isolated_tenants_keep_separate_runs_and_artifacts(tmp_path) -> None:
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
+
+    tenant_a_run = _base_run_spec("tenant-a-run", max_iterations=1).model_copy(
+        update={"tenant_id": "tenant-a", "project_id": "project-1"}
+    )
+    tenant_b_run = _base_run_spec("tenant-b-run", max_iterations=1).model_copy(
+        update={"tenant_id": "tenant-b", "project_id": "project-1"}
+    )
+
+    result_a = runner.run(tenant_a_run)
+    result_b = runner.run(tenant_b_run)
+
+    assert result_a.iterations == 1
+    assert result_b.iterations == 1
+    assert result_a.active_adapter_version != result_b.active_adapter_version
+
+    assert (
+        store.run_checkpoint_path("tenant-a", "project-1", "tenant-a-run")
+        != store.run_checkpoint_path("tenant-b", "project-1", "tenant-b-run")
+    )
+
+
 def test_experiment_runner_resumes_from_checkpoint(tmp_path) -> None:
     store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
     spec = _base_run_spec("run-resume", max_iterations=1)
