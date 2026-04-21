@@ -40,7 +40,17 @@ class HuggingFacePolicyLearner:
     grad_clip: float = 1.0
 
     def __post_init__(self) -> None:
+        print(f"[learner] init model_id={self.model_id}", flush=True)
+        print(f"[learner] random_seed={self.random_seed}", flush=True)
+        print(
+            "[learner] lora="
+            f"{{'rank': {self.lora_rank}, 'alpha': {self.lora_alpha}, "
+            f"'dropout': {self.lora_dropout}}}",
+            flush=True,
+        )
+
         self._load_dependencies()
+        print("[learner] optional ML dependencies available", flush=True)
         modules = self._load_modules()
         self._torch = modules["torch"]
         self._functional = modules["torch_functional"]
@@ -50,12 +60,18 @@ class HuggingFacePolicyLearner:
         self._TaskType = modules["TaskType"]
         self._get_peft_model = modules["get_peft_model"]
 
+        print("[learner] loading tokenizer...", flush=True)
         self.tokenizer = self._AutoTokenizer.from_pretrained(self.model_id)
         self._ensure_tokenizer_tokens()
+        print("[learner] tokenizer loaded", flush=True)
 
         self._device = self._resolve_device(self.device)
+        print(f"[learner] resolved device={self._device}", flush=True)
+        print("[learner] loading base model...", flush=True)
         base_model = self._AutoModelForCausalLM.from_pretrained(self.model_id)
+        print("[learner] base model loaded", flush=True)
         base_model.to(self._device)
+        print("[learner] applying LoRA...", flush=True)
         self.model = self._get_peft_model(
             base_model,
             self._LoraConfig(
@@ -70,6 +86,7 @@ class HuggingFacePolicyLearner:
         self.model.to(self._device)
         self._set_trainable_only_lora()
         self._seed_everything(self.random_seed)
+        print("[learner] LoRA trainable setup complete", flush=True)
 
         trainable_params = [
             parameter

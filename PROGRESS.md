@@ -1,5 +1,26 @@
 # Progress Log
 
+## 2026-04-21: Modal Run Logging + HF Secret Wiring
+
+I added explicit training telemetry to the Modal runtime path so runs now emit meaningful progress in the Modal logs:
+
+- startup summary, run config, and run completion lines
+- per-iteration JSON metric lines and human-readable loss/reward lines
+- Hugging Face model/tokenizer bootstrap logs in `HuggingFacePolicyLearner` to surface download/setup progress
+
+I also wired `examples/modal_qwen_adapter.py` to run under the `huggingface-secret` Modal secret and print whether `HF_TOKEN` is present in the container at runtime.
+
+I validated this with a remote run:
+
+```bash
+uv run modal run examples/modal_qwen_adapter.py::main --run-id qwen-modal-logcheck --hf-model-id Qwen/Qwen2.5-0.5B --hf-device cpu --episodes-per-iteration 2 --max-iterations 1
+```
+
+Result:
+- logs show tokenizer/model download events
+- `HF_TOKEN` was detected and logged
+- run finished with `state=completed` and `iterations=1`
+
 ## 2026-04-21: Modal CLI Installed in uv Environment
 
 I added `modal` to the project `dev` dependency group and synced the lockfile so the local CLI comes from the uv environment (`.venv/bin/modal`).

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,7 @@ DEFAULT_QWEN_MODEL_ID = "Qwen/Qwen2.5-0.5B"
 
 REMOTE_SRC_PATH = "/opt/cusorl/src"
 ARTIFACT_WORKSPACE = "/workspace"
+HF_SECRET = modal.Secret.from_name("huggingface-secret")
 
 class _ModalRuntime:
     """Runtime hook used only by the Modal worker for lightweight telemetry."""
@@ -28,9 +32,30 @@ class _ModalRuntime:
 
     def refresh_adapter(self, manifest) -> None:
         del manifest
-        print("Adapter promoted by runner.")
+        print("Adapter promoted by runner.", flush=True)
 
-    def publish_metrics(self, run_id: str, metrics: dict[str, Any]) -> None:
+    def publish_metrics(self, run_id: str, metrics: Mapping[str, object]) -> None:
+        print(
+            "iteration_metric",
+            json.dumps(
+                {"run_id": run_id, **metrics},
+                sort_keys=True,
+            ),
+            flush=True,
+        )
+        print(
+            "iteration={iteration} run={run_id} loss={loss:.6f} "
+            "mean_reward={mean_reward:.6f} samples={sample_count} "
+            "promoted={promoted}".format(
+                iteration=metrics.get("iteration", "unknown"),
+                run_id=run_id,
+                loss=float(metrics.get("loss", 0.0)),
+                mean_reward=float(metrics.get("mean_reward", 0.0)),
+                sample_count=metrics.get("sample_count", 0),
+                promoted=metrics.get("promoted", False),
+            ),
+            flush=True,
+        )
         self._workspace_root.mkdir(parents=True, exist_ok=True)
         payload = {"run_id": run_id, **metrics}
         with self._metric_path.open("a", encoding="utf-8") as output_file:
@@ -60,21 +85,78 @@ image = (
     memory=8192,
     ephemeral_disk=524288,
     volumes={ARTIFACT_WORKSPACE: adapter_volume},
+    secrets=[HF_SECRET],
 )
 def _run_on_modal(
     plan_payload: dict[str, Any],
     workspace_root: str,
 ) -> dict[str, Any]:
     sys.path.insert(0, REMOTE_SRC_PATH)
+    logging.basicConfig(level=logging.INFO, force=True)
+    for logger_name in (
+        "transformers",
+        "transformers.utils",
+        "huggingface_hub",
+        "datasets",
+    ):
+        logging.getLogger(logger_name).setLevel(logging.INFO)
+
+    from huggingface_hub.utils import logging as _hub_logging
+    from transformers.utils import logging as _transformers_logging
+
+    _hub_logging.set_verbosity_info()
+    _transformers_logging.set_verbosity_info()
+    _transformers_logging.enable_progress_bar()
+    hf_token = os.environ.get("HF_TOKEN")
+    if hf_token:
+        print(
+            "HF_TOKEN secret is present for this container.",
+            f"length={len(hf_token)}",
+            flush=True,
+        )
+    else:
+        print(
+            "HF_TOKEN secret is not set; downloads require public access.",
+            flush=True,
+        )
+
     from cusorl.launcher import run_training_plan
 
+    print(
+        "Launching training run:",
+        f"run_id={plan_payload.get('run_id')}",
+        f"iterations={plan_payload.get('max_iterations')}",
+        f"backend={plan_payload.get('backend')}",
+        flush=True,
+    )
+    print(
+        "Resolved run plan:",
+        f"algorithm={plan_payload.get('algorithm')}",
+        f"episodes_per_iteration={plan_payload.get('episodes_per_iteration')}",
+        f"batch_size={plan_payload.get('batch_size')}",
+        f"hf_model_id={plan_payload.get('hf_model_id')}",
+        f"hf_device={plan_payload.get('hf_device')}",
+        f"workspace_root={workspace_root}",
+        f"seed={plan_payload.get('run_seed')}",
+        flush=True,
+    )
     adapter_volume.reload()
+    print("Starting run loop...", flush=True)
     result = run_training_plan(
         plan_payload,
         workspace_root=workspace_root,
         modal_runtime=_ModalRuntime(Path(workspace_root)),
     )
+    print(
+        "Run loop complete:",
+        f"run_id={result.run_id}",
+        f"iterations={result.iterations}",
+        f"active_adapter={result.active_adapter_version}",
+        f"state={result.state.value}",
+        flush=True,
+    )
     adapter_volume.commit()
+    print("Training finished:", plan_payload.get("run_id"), flush=True)
     return result.model_dump(mode="json")
 
 

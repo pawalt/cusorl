@@ -27,12 +27,16 @@ From the repository root:
 ```bash
 source ~/.codex/modal.env
 export MODAL_ENVIRONMENT=peyton-agents
+# Optional, but required for private model access:
+# modal secret create huggingface-secret HF_TOKEN=<your-token>
 uv run modal run examples/modal_qwen_adapter.py::main \
   --run-id qwen-modal-demo \
   --hf-model-id Qwen/Qwen2.5-0.5B \
   --episodes-per-iteration 2 \
   --max-iterations 1
 ```
+
+If you need to load private checkpoints or private Hugging Face datasets, create the `huggingface-secret` once in the environment and keep it available to the function. The adapter now attaches it directly to the Modal function.
 
 ## Local parity path
 
