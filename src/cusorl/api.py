@@ -70,6 +70,7 @@ def build_run_spec(
     algorithm_group_size: int,
     batch_size: int | None,
     resume: bool,
+    rollout_group_key: str,
     metadata: Mapping[str, Any] | None = None,
     adapter_version_prefix: str | None = None,
 ) -> RunSpec:
@@ -106,6 +107,7 @@ def build_run_spec(
         batch_size=batch_size,
         algorithm_group_size=algorithm_group_size,
         resume=resume,
+        rollout_group_key=rollout_group_key,
         adapter_version_prefix=adapter_version_prefix,
         metadata=dict(metadata or {}),
     )
@@ -370,6 +372,7 @@ def _build_spec_from_options(options: TrainingOptions) -> RunSpec:
         algorithm_group_size=options.algorithm_group_size,
         batch_size=options.batch_size,
         resume=options.resume,
+        rollout_group_key=options.rollout_group_key,
         metadata=dict(options.metadata or {}),
         adapter_version_prefix=options.adapter_version_prefix,
     )
