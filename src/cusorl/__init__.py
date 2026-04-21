@@ -1,5 +1,6 @@
 """Core package for the cusorl framework scaffold."""
 
+from cusorl.api import TrainingOptions, build_run_spec, run_training
 from cusorl.monarch.models import RunCheckpoint, RunResult, RunSpec, RunState
 from cusorl.schemas.adapter import (
     AdapterArtifact,
@@ -21,6 +22,9 @@ __all__ = [
     "RunCheckpoint",
     "RunSpec",
     "RunState",
+    "TrainingOptions",
+    "build_run_spec",
+    "run_training",
 ]
 
 __version__ = "0.1.0"

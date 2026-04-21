@@ -56,6 +56,44 @@ Recent updates now include a testable local RL runtime:
 
 You can also run explicit algorithm modes from code via `RunSpec.algorithm` (`basic`, `grpo`, `gspo`).
 
+## Programmatic API
+
+Use the package API directly from Python without the CLI:
+
+```python
+from cusorl import run_training, TrainingOptions
+
+result = run_training(
+    options=TrainingOptions(
+        tenant_id="tenant-1",
+        project_id="project-a",
+        base_model_family="qwen2.5-0.5b",
+        base_checkpoint_hash="sha256:qwen2.5-0.5b",
+        run_id="api-demo",
+        max_iterations=2,
+        episodes_per_iteration=2,
+        algorithm="grpo",
+        backend="hf",
+        hf_model_id="Qwen/Qwen2.5-0.5B",
+        hf_device="cpu",
+    )
+)
+
+print(result.run_id, result.active_adapter_version)
+```
+
+You can also run with explicit injected runtime components:
+
+```python
+result = run_training(
+    run_spec=run_spec,
+    learner=my_learner,
+    rollout_backend_impl=my_rollout_backend,
+    reward_function=my_reward_fn,
+    artifact_store=my_store,
+)
+```
+
 ## Real HF + LoRA training smoke path
 
 For a real model-backed smoke run:

@@ -134,6 +134,32 @@ That command exercises:
 If you want a larger model family (e.g. around 0.6B), change `--hf-model-id` and reduce
 `--max-sequence-length`/`--batch-size` to control memory use.
 
+## Programmatic entrypoint
+
+The CLI now delegates into a small Python API so orchestration work can be launched from
+application code and tests:
+
+```python
+from cusorl import TrainingOptions, run_training
+
+result = run_training(
+    options=TrainingOptions(
+        tenant_id="tenant-1",
+        project_id="project-a",
+        base_model_family="glm47",
+        base_checkpoint_hash="sha256:demo",
+        run_id="api-run-1",
+        backend="hf",
+        hf_model_id="Qwen/Qwen2.5-0.5B",
+        max_iterations=2,
+    )
+)
+```
+
+When `run_spec` is built in-process, callers can inject custom learner, rollout, and reward
+components directly. This enables multitenant orchestration layers to fully own scheduling
+and service lifecycle without depending on CLI behavior.
+
 ## Next implementation slice
 
 1. Add explicit artifact validation before promotion (small signature-level checks).

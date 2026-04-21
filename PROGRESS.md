@@ -74,3 +74,15 @@ I also validated a concrete local training slice again:
 
 - `uv run python -m cusorl.demo --backend hf --hf-model-id Qwen/Qwen2.5-0.5B --rollout-backend local --iterations 2 --batch-size 2 --algorithm grpo --run-id qwen2-real-smoke-v2 --base-model qwen2.5b --no-resume`
 - output showed `active_adapter=qwen2-real-smoke-v2-iter002` after 2 iterations
+
+## 2026-04-21: API-First Launch Path
+
+I moved control of run launches out of CLI-only behavior into a programmatic API surface. `run_training(...)` now builds and executes `RunSpec` internally, wires learner/backends/reward/runner dependencies, and returns the same `RunResult` object as the CLI flow. The CLI in `src/cusorl/demo.py` now acts as a thin option-mapping layer.
+
+I also added tests around this API to keep it safe without the CLI:
+
+- `test_run_training_from_options_works` exercises default dependency construction and verifies active manifest publication.
+- `test_run_training_with_explicit_run_spec_and_components` validates the injection path for custom learners and backends.
+- `test_run_training_rejects_run_spec_without_dependencies` locks in required behavior when callers pass explicit specs.
+
+I ran `run_training` directly from Python against a real Hugging Face checkpoint (`Qwen/Qwen2.5-0.5B`) on CPU with LoRA, and got a completed run with an active `qwen-import-demo-iter001` adapter. The same path also works through `uv run python -m cusorl.demo`.

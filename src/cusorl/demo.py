@@ -5,32 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from cusorl.learning import HuggingFacePolicyLearner, SimplePolicyLearner
-from cusorl.monarch.models import LearningAlgorithm, RunSpec
-from cusorl.monarch.registry import AdapterRegistry
-from cusorl.monarch.runner import ExperimentRunner, ExperimentRunnerConfig
-from cusorl.platform.modal import NoopModalRuntime
-from cusorl.rewards import KeywordReward, RewardFunction
-from cusorl.serving import (
-    LocalPolicyRolloutBackend,
-    SglangRolloutBackend,
-    ToyRolloutBackend,
-)
-from cusorl.storage import ModalArtifactStore
-
-
-class TargetWordReward(RewardFunction):
-    """Reward callback for simple text alignment prompts."""
-
-    def __init__(self, expected_by_prompt: dict[str, str]) -> None:
-        self.expected_by_prompt = expected_by_prompt
-
-    def score(self, prompt: str, action: str, context: dict[str, object]) -> float:
-        del context
-        expected = self.expected_by_prompt.get(prompt)
-        if expected is None:
-            return 0.0
-        return 1.0 if expected.lower() in action.lower() else 0.0
+from cusorl.api import TrainingOptions, run_training
+from cusorl.monarch.models import LearningAlgorithm
 
 
 def parse_args() -> argparse.Namespace:
@@ -111,136 +87,38 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _build_backend(
-    args: argparse.Namespace,
-    learner,
-) -> tuple[
-    LocalPolicyRolloutBackend | SglangRolloutBackend | ToyRolloutBackend,
-    RewardFunction,
-    tuple[str, ...],
-]:
-    if args.rollout_backend == "sglang":
-        if args.backend != "hf":
-            raise RuntimeError(
-                "--rollout-backend=sglang is only supported with --backend=hf",
-            )
-        if not args.sglang_endpoint:
-            raise RuntimeError(
-                "--sglang-endpoint is required when --rollout-backend=sglang",
-            )
-        return (
-            SglangRolloutBackend(
-                endpoint_url=args.sglang_endpoint,
-                generation_config={"max_tokens": args.generation_max_new_tokens},
-            ),
-            TargetWordReward(
-                expected_by_prompt={
-                    "Return only 'yes':": "yes",
-                    "Return only 'no':": "no",
-                    "Answer with either yes or no.": "yes",
-                }
-            ),
-            ("yes", "no"),
-        )
-
-    if args.backend == "hf":
-        return (
-            LocalPolicyRolloutBackend(learner=learner),
-            TargetWordReward(
-                expected_by_prompt={
-                    "Return only 'yes':": "yes",
-                    "Return only 'no':": "no",
-                    "Answer with either yes or no.": "yes",
-                }
-            ),
-            ("yes", "no"),
-        )
-
-    return (
-        ToyRolloutBackend(learner=learner),
-        KeywordReward(
-            expectations={
-                "prompt-1": "good",
-                "prompt-2": "good",
-                "prompt-3": "bad",
-            },
-            default=0.0,
-        ),
-        ("good", "bad"),
-    )
-
-
-def _build_learner(args: argparse.Namespace):
-    if args.backend == "hf":
-        return HuggingFacePolicyLearner(
-            model_id=args.hf_model_id,
-            device=args.hf_device,
-            random_seed=33,
-            learning_rate=args.learning_rate,
-            max_sequence_length=args.max_sequence_length,
-            lora_rank=args.lora_rank,
-            lora_alpha=args.lora_alpha,
-            lora_dropout=args.lora_dropout,
-            lora_target_modules=tuple(args.lora_target_modules),
-            generation_max_new_tokens=args.generation_max_new_tokens,
-        )
-
-    return SimplePolicyLearner(
-        action_space=("good", "bad"),
-        feature_buckets=16,
-        learning_rate=args.learning_rate,
-        random_seed=33,
-    )
-
-
 def main() -> None:
     args = parse_args()
-    learner = _build_learner(args)
-    rollout_backend, reward_function, target_actions = _build_backend(args, learner)
-    run_prompts = (
-        "Return only 'yes':",
-        "Return only 'no':",
-        "Answer with either yes or no.",
-    ) if args.backend == "hf" else ("prompt-1", "prompt-2", "prompt-3")
-
-    store = ModalArtifactStore(Path(args.workspace_root))
-    registry = AdapterRegistry(artifact_store=store)
-    runner = ExperimentRunner(
-        ExperimentRunnerConfig(
-            rollout_backend=rollout_backend,
-            reward_function=reward_function,
-            learner=learner,
-            registry=registry,
-            artifact_store=store,
-            modal_runtime=NoopModalRuntime(),
-        )
+    options = TrainingOptions(
+        tenant_id=args.tenant,
+        project_id=args.project,
+        base_model_family=args.base_model,
+        base_checkpoint_hash="sha256:demo",
+        run_id=args.run_id,
+        run_seed=1,
+        algorithm=args.algorithm,
+        lora_rank=args.lora_rank,
+        lora_alpha=args.lora_alpha,
+        lora_dropout=args.lora_dropout,
+        episodes_per_iteration=args.batch_size,
+        max_iterations=args.iterations,
+        learning_rate=args.learning_rate,
+        promotion_threshold=0.0,
+        batch_size=args.batch_size,
+        algorithm_group_size=args.algorithm_group_size,
+        resume=args.resume,
+        workspace_root=Path(args.workspace_root),
+        backend=args.backend,
+        rollout_backend=args.rollout_backend,
+        hf_model_id=args.hf_model_id,
+        hf_device=args.hf_device,
+        hf_max_sequence_length=args.max_sequence_length,
+        hf_generation_max_new_tokens=args.generation_max_new_tokens,
+        hf_lora_target_modules=args.lora_target_modules,
+        rollout_sglang_endpoint=args.sglang_endpoint,
+        metadata={"backend": args.backend},
     )
-
-    result = runner.run(
-        RunSpec(
-            tenant_id=args.tenant,
-            project_id=args.project,
-            base_model_family=args.base_model,
-            base_checkpoint_hash="sha256:demo",
-            run_id=args.run_id,
-            run_seed=1,
-            lora_rank=args.lora_rank,
-            lora_alpha=args.lora_alpha,
-            lora_dropout=args.lora_dropout,
-            prompts=run_prompts,
-            episodes_per_iteration=args.batch_size,
-            max_iterations=args.iterations,
-            algorithm=LearningAlgorithm(args.algorithm),
-            algorithm_group_size=args.algorithm_group_size,
-            learning_rate=args.learning_rate,
-            promotion_threshold=0.0,
-            target_actions=target_actions,
-            resume=args.resume,
-            metadata={
-                "backend": args.backend,
-            },
-        )
-    )
+    result = run_training(options=options)
 
     print(f"run_id={result.run_id}")
     print(f"active_adapter={result.active_adapter_version}")
