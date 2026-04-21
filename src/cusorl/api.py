@@ -34,7 +34,9 @@ HF_DEFAULT_REWARDS = {
     HF_DEFAULT_PROMPTS[2]: "yes",
 }
 HF_DEFAULT_TARGET_MODULES = (
-    "qkv",
+    "q_proj",
+    "k_proj",
+    "v_proj",
     "o_proj",
     "down_proj",
     "up_proj",
@@ -298,12 +300,14 @@ def run_training(
         if learner is None:
             learner = _build_default_learner(run_spec=run_spec, options=options)
         if rollout_backend_impl is None:
-            rollout_backend_impl = build_rollout_backend(
+                rollout_backend_impl = build_rollout_backend(
                 rollout_backend=options.rollout_backend,
                 learner_backend=options.backend,
                 learner=learner,
                 sglang_endpoint=options.rollout_sglang_endpoint,
-                generation_config={"max_tokens": options.hf_generation_max_new_tokens},
+                generation_config={
+                    "max_new_tokens": options.hf_generation_max_new_tokens
+                },
             )
         if reward_function is None:
             reward_function = build_reward_function(

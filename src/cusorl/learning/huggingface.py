@@ -26,7 +26,9 @@ class HuggingFacePolicyLearner:
     lora_alpha: int = 32
     lora_dropout: float = 0.05
     lora_target_modules: tuple[str, ...] = (
-        "qkv",
+        "q_proj",
+        "k_proj",
+        "v_proj",
         "o_proj",
         "down_proj",
         "up_proj",

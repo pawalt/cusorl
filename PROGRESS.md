@@ -1,5 +1,42 @@
 # Progress Log
 
+## 2026-04-21: Verified Clustered Modal GSM8K Run on Qwen2.5-0.5B
+
+The clustered Modal example now completes a real end-to-end run with the shape you asked for:
+
+- rank 0 trains with the Hugging Face LoRA learner
+- rank 1 serves generation through a real `sglang.launch_server`
+- promoted adapters are loaded dynamically into SGLang from the shared artifact workspace
+
+Two Modal-specific coordination bugs had to be fixed to make this stable:
+
+- the rollout node now stages each LoRA adapter into local ephemeral storage before calling `/load_lora_adapter`, which avoids `modal.Volume.reload()` conflicts from SGLang keeping files open on the shared volume
+- the rollout watcher now ignores its own `.ack.json` files instead of trying to treat them as adapter-load requests
+
+I verified the distributed path with a completed remote run:
+
+- app: `ap-A6c7likmWpTs98AaVZqLQO`
+- run id: `gsm8k-sglang-smoke-h100x8-12`
+- model: `Qwen/Qwen2.5-0.5B`
+- hardware shape: clustered `H100:8` with `rdma=True`
+
+Observed result from the Modal logs:
+
+- SGLang loaded promoted adapter `gsm8k-sglang-smoke-h100x8-12-iter001`
+- trainer emitted `iteration_metric` for iteration 1
+- run completed with:
+  - `state=completed`
+  - `iterations=1`
+  - `active_adapter_version=gsm8k-sglang-smoke-h100x8-12-iter001`
+
+The logged metric for this smoke run was:
+
+- `mean_reward=0.0`
+- `loss=0.0`
+- `sample_count=1`
+
+This is a minimal correctness run, not yet a quality-learning run. The infrastructure now demonstrates that Monarch orchestration, HF LoRA training, shared artifacts, and SGLang rollout all work together inside the clustered Modal topology.
+
 ## 2026-04-21: SGLang-First Rollout Path + Clustered Modal Adapter
 
 I moved the real training path toward the topology you asked for:

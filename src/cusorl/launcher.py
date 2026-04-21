@@ -72,7 +72,9 @@ class TrainingLaunchPlan:
     hf_generation_top_p: float = 0.95
     hf_generation_batch_size: int = 2
     hf_lora_target_modules: tuple[str, ...] = (
-        "qkv",
+        "q_proj",
+        "k_proj",
+        "v_proj",
         "o_proj",
         "down_proj",
         "up_proj",

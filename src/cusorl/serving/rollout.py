@@ -101,6 +101,8 @@ class SglangRolloutBackend:
         sampling_params = {"max_new_tokens": 64}
         if self.generation_config:
             sampling_params.update(self.generation_config)
+        if "max_tokens" in sampling_params:
+            sampling_params["max_new_tokens"] = sampling_params.pop("max_tokens")
 
         payload = {
             "text": prompt,

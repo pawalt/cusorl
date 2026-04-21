@@ -162,7 +162,10 @@ class ExperimentRunner:
                     new_state=AdapterLifecycleState.ACTIVE,
                 )
                 active_version = candidate_manifest.adapter_version
-                self.config.modal_runtime.refresh_adapter(candidate_manifest)
+                self._refresh_adapter_runtime(
+                    spec=spec,
+                    manifest=candidate_manifest,
+                )
 
             if train_metrics["mean_reward"] > best_reward:
                 best_reward = train_metrics["mean_reward"]
@@ -243,7 +246,7 @@ class ExperimentRunner:
                 and active.training_run_id == run_id
             ):
                 self._restore_learner_from_manifest(spec=spec, manifest=active)
-                self.config.modal_runtime.refresh_adapter(active)
+                self._refresh_adapter_runtime(spec=spec, manifest=active)
                 next_iteration = self._infer_next_iteration_from_manifest(
                     active.adapter_version,
                     run_id,
@@ -281,7 +284,7 @@ class ExperimentRunner:
             raise ValueError("Resumed run references a different run id")
 
         self._restore_learner_from_manifest(spec=spec, manifest=manifest)
-        self.config.modal_runtime.refresh_adapter(manifest)
+        self._refresh_adapter_runtime(spec=spec, manifest=manifest)
         return manifest, checkpoint.next_iteration, checkpoint.best_reward
 
     def _next_adapter_version(
@@ -303,7 +306,7 @@ class ExperimentRunner:
             try:
                 self._validate_manifest_compatibility(spec=spec, manifest=existing)
                 self._restore_learner_from_manifest(spec=spec, manifest=existing)
-                self.config.modal_runtime.refresh_adapter(existing)
+                self._refresh_adapter_runtime(spec=spec, manifest=existing)
                 return existing
             except ValueError:
                 pass
@@ -325,8 +328,32 @@ class ExperimentRunner:
             self.config.learner.serialize_state(checkpoint_root=seed_root),
         )
         self.config.registry.register(seed_manifest)
-        self.config.modal_runtime.refresh_adapter(seed_manifest)
+        self._refresh_adapter_runtime(spec=spec, manifest=seed_manifest)
         return seed_manifest
+
+    def _refresh_adapter_runtime(
+        self,
+        *,
+        spec: RunSpec,
+        manifest: AdapterManifest,
+    ) -> None:
+        try:
+            self.config.modal_runtime.refresh_adapter(manifest)
+        except RuntimeError as error:
+            if "adapter directory" not in str(error).lower():
+                raise
+
+            checkpoint_root = self._learner_checkpoint_root(
+                spec=spec,
+                adapter_version=manifest.adapter_version,
+            )
+            self.config.artifact_store.write_weights(
+                manifest,
+                self.config.learner.serialize_state(
+                    checkpoint_root=checkpoint_root,
+                ),
+            )
+            self.config.modal_runtime.refresh_adapter(manifest)
 
     @staticmethod
     def _validate_manifest_compatibility(

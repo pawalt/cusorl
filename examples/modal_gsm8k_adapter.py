@@ -7,10 +7,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
@@ -29,6 +31,7 @@ REMOTE_SRC_PATH = "/opt/cusorl/src"
 ARTIFACT_WORKSPACE = "/workspace"
 COORDINATION_ROOT = "coordination"
 ROLLOUT_PORT = 30000
+ROLLOUT_STAGING_ROOT = Path("/tmp/cusorl-rollout-adapters")
 HF_SECRET = modal.Secret.from_name("huggingface-secret")
 
 
@@ -68,8 +71,14 @@ def _post_json(
         method="POST",
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"{exc.code} {exc.reason} from {url}: {detail}"
+        ) from exc
 
 
 def _wait_for_http(url: str, *, timeout_seconds: float = 1800.0) -> None:
@@ -97,6 +106,19 @@ def _stream_subprocess_output(
     thread = threading.Thread(target=_forward, daemon=True)
     thread.start()
     return thread
+
+
+def _stage_rollout_adapter(
+    *,
+    adapter_version: str,
+    source_root: Path,
+) -> Path:
+    destination_root = ROLLOUT_STAGING_ROOT / adapter_version
+    if destination_root.exists():
+        shutil.rmtree(destination_root)
+    destination_root.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source_root, destination_root)
+    return destination_root
 
 
 def _get_cluster_context() -> tuple[int, list[str]]:
@@ -258,42 +280,52 @@ def _run_training_role(
         f"iterations={max_iterations}",
         flush=True,
     )
-    result = run_training(
-        options=TrainingOptions(
-            tenant_id="gsm8k-tenant",
-            project_id="gsm8k-project",
-            base_model_family="qwen2_5_0_5b",
-            base_checkpoint_hash=f"hf:{hf_model_id}",
-            run_id=run_id,
-            run_seed=seed,
-            algorithm=algorithm,
-            lora_rank=lora_rank,
-            lora_alpha=lora_alpha,
-            lora_dropout=lora_dropout,
-            episodes_per_iteration=episodes_per_iteration,
-            max_iterations=max_iterations,
-            learning_rate=learning_rate,
-            promotion_threshold=promotion_threshold,
-            batch_size=episodes_per_iteration,
-            algorithm_group_size=1,
-            resume=False,
-            workspace_root=workspace_root,
-            metadata={"dataset_split": split, "task": "gsm8k"},
-            backend="hf",
-            rollout_backend="sglang",
-            rollout_sglang_endpoint=rollout_endpoint,
-            hf_model_id=hf_model_id,
-            hf_device=hf_device,
-            hf_max_sequence_length=hf_max_sequence_length,
-            hf_generation_max_new_tokens=hf_generation_max_new_tokens,
-            hf_generation_temperature=hf_generation_temperature,
-            hf_generation_top_p=hf_generation_top_p,
-            hf_generation_batch_size=hf_generation_batch_size,
-            prompts=prompts,
-            target_actions=tuple("0" for _ in prompts),
-        ),
-        reward_function=reward_function,
-        modal_runtime=_TrainerRuntime(workspace_root=workspace_root, run_id=run_id),
+    try:
+        result = run_training(
+            options=TrainingOptions(
+                tenant_id="gsm8k-tenant",
+                project_id="gsm8k-project",
+                base_model_family="qwen2_5_0_5b",
+                base_checkpoint_hash=f"hf:{hf_model_id}",
+                run_id=run_id,
+                run_seed=seed,
+                algorithm=algorithm,
+                lora_rank=lora_rank,
+                lora_alpha=lora_alpha,
+                lora_dropout=lora_dropout,
+                episodes_per_iteration=episodes_per_iteration,
+                max_iterations=max_iterations,
+                learning_rate=learning_rate,
+                promotion_threshold=promotion_threshold,
+                batch_size=episodes_per_iteration,
+                algorithm_group_size=1,
+                resume=False,
+                workspace_root=workspace_root,
+                metadata={"dataset_split": split, "task": "gsm8k"},
+                backend="hf",
+                rollout_backend="sglang",
+                rollout_sglang_endpoint=rollout_endpoint,
+                hf_model_id=hf_model_id,
+                hf_device=hf_device,
+                hf_max_sequence_length=hf_max_sequence_length,
+                hf_generation_max_new_tokens=hf_generation_max_new_tokens,
+                hf_generation_temperature=hf_generation_temperature,
+                hf_generation_top_p=hf_generation_top_p,
+                hf_generation_batch_size=hf_generation_batch_size,
+                prompts=prompts,
+                target_actions=tuple("0" for _ in prompts),
+            ),
+            reward_function=reward_function,
+            modal_runtime=_TrainerRuntime(workspace_root=workspace_root, run_id=run_id),
+        )
+    except Exception:  # noqa: BLE001
+        print("[trainer] training role failed", flush=True)
+        traceback.print_exc()
+        raise
+    print(
+        "training_result",
+        json.dumps(result.model_dump(mode="json"), sort_keys=True),
+        flush=True,
     )
     adapter_volume.commit()
     return result.model_dump(mode="json")
@@ -365,14 +397,23 @@ def _run_rollout_role(
                 break
 
             for request_path in sorted(coordination_dir.glob("load-*.json")):
+                if request_path.name.endswith(".ack.json"):
+                    continue
                 if request_path.name in seen_requests:
                     continue
                 request = _read_json(request_path)
                 adapter_version = str(request["adapter_version"])
+                source_adapter_root = Path(str(request["lora_path"]))
+                staged_adapter_root = _stage_rollout_adapter(
+                    adapter_version=adapter_version,
+                    source_root=source_adapter_root,
+                )
                 ack_path = coordination_dir / f"load-{adapter_version}.ack.json"
                 print(
                     f"[rank {rank}] loading adapter into SGLang",
                     f"adapter={adapter_version}",
+                    f"source={source_adapter_root}",
+                    f"staged={staged_adapter_root}",
                     flush=True,
                 )
                 try:
@@ -380,7 +421,7 @@ def _run_rollout_role(
                         f"http://127.0.0.1:{ROLLOUT_PORT}/load_lora_adapter",
                         {
                             "lora_name": request["lora_name"],
-                            "lora_path": request["lora_path"],
+                            "lora_path": str(staged_adapter_root),
                         },
                         timeout_seconds=300.0,
                     )

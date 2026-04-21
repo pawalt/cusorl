@@ -83,3 +83,32 @@ def test_sglang_rollout_backend_parses_native_generate_payload(monkeypatch) -> N
     choices = backend.generate(["prompt"], "adapter-a", 2)
     assert len(choices) == 1
     assert choices[0].action == "native-done"
+
+
+def test_sglang_rollout_backend_normalizes_max_tokens_for_generate(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def read(self):
+            return '{"text": "done"}'
+
+    def fake_urlopen(request, *args, **kwargs):
+        del args, kwargs
+        captured["payload"] = request.data.decode("utf-8")
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    backend = SglangRolloutBackend(
+        "https://example.test",
+        generation_config={"max_tokens": 13},
+    )
+    backend.generate(["prompt"], "adapter-a", 2)
+
+    assert '"max_new_tokens": 13' in str(captured["payload"])
+    assert '"max_tokens"' not in str(captured["payload"])

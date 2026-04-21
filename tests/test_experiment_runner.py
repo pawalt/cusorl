@@ -85,6 +85,48 @@ class StateFormatAwareLearner:
             raise ValueError("state format mismatch")
 
 
+class BackfillingLearner:
+    """Learner that can regenerate a serving adapter directory on demand."""
+
+    STATE_FORMAT = "huggingface_lora_v1"
+
+    def set_learning_rate(self, learning_rate: float) -> None:
+        del learning_rate
+
+    def set_seed(self, seed: int) -> None:
+        del seed
+
+    def train_step(
+        self,
+        episodes: Sequence[RolloutChoice],
+        algorithm=None,
+        metadata=None,
+    ):
+        del episodes, algorithm, metadata
+        return {
+            "mean_reward": 0.0,
+            "loss": 0.0,
+            "sample_count": 0,
+        }
+
+    def serialize_state(
+        self,
+        *,
+        checkpoint_root: None | Path = None,
+    ) -> dict[str, object]:
+        if checkpoint_root is not None:
+            (checkpoint_root / "adapter_peft").mkdir(parents=True, exist_ok=True)
+        return {
+            "format": "huggingface_lora_v1",
+            "checkpoint_files": {"serving_adapter_dir": "adapter_peft"},
+        }
+
+    def restore_state(self, state: dict[str, object], *, checkpoint_root=None) -> None:
+        del checkpoint_root
+        if state.get("format") != "huggingface_lora_v1":
+            raise ValueError("state format mismatch")
+
+
 class RecordingModalRuntime:
     """Runtime stub capturing serving and metric side effects."""
 
@@ -97,6 +139,33 @@ class RecordingModalRuntime:
 
     def publish_metrics(self, run_id: str, metrics: dict[str, object]) -> None:
         self.metrics_calls.append({"run_id": run_id, "metric": metrics})
+
+
+class LegacyServingRuntime:
+    """Runtime stub that requires a PEFT serving directory to exist."""
+
+    def __init__(self, store: ModalArtifactStore) -> None:
+        self._store = store
+        self.refresh_calls: list[str] = []
+
+    def refresh_adapter(self, manifest) -> None:
+        self.refresh_calls.append(manifest.adapter_version)
+        adapter_root = (
+            self._store.adapter_root_path(
+                manifest.tenant_id,
+                manifest.project_id,
+                manifest.base_model_family,
+                manifest.adapter_version,
+            )
+            / "adapter_peft"
+        )
+        if not adapter_root.exists():
+            raise RuntimeError(
+                f"missing PEFT adapter directory for {manifest.adapter_version}"
+            )
+
+    def publish_metrics(self, run_id: str, metrics: dict[str, object]) -> None:
+        del run_id, metrics
 
 
 def build_manifest(
@@ -266,6 +335,52 @@ def test_existing_active_is_reloaded_before_new_iterations(tmp_path) -> None:
     runner.run(_base_run_spec("run-demo", max_iterations=1))
 
     assert runtime.refresh_calls == ["existing-active", "run-demo-iter001"]
+
+
+def test_legacy_active_backfills_serving_adapter_before_reload(tmp_path) -> None:
+    store = ModalArtifactStore(tmp_path / "workspace")
+    registry = AdapterRegistry(store)
+    learner = BackfillingLearner()
+    runtime = LegacyServingRuntime(store)
+    runner = ExperimentRunner(
+        ExperimentRunnerConfig(
+            rollout_backend=FixedRolloutBackend("good"),
+            reward_function=KeywordReward(
+                expectations={"prompt-1": "good", "prompt-2": "good"},
+                default=0.0,
+            ),
+            learner=learner,
+            registry=registry,
+            artifact_store=store,
+            modal_runtime=runtime,
+        )
+    )
+
+    existing_manifest = build_manifest(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        base_model_family="glm47",
+        adapter_version="legacy-active",
+        state=AdapterLifecycleState.ACTIVE,
+    )
+    registry.register(existing_manifest)
+    store.write_weights(
+        existing_manifest,
+        learner.serialize_state(checkpoint_root=None),
+    )
+
+    runner.run(_base_run_spec("run-demo", max_iterations=1))
+
+    assert runtime.refresh_calls[:2] == ["legacy-active", "legacy-active"]
+    assert (
+        store.adapter_root_path(
+            "tenant-a",
+            "project-b",
+            "glm47",
+            "legacy-active",
+        )
+        / "adapter_peft"
+    ).exists()
 
 
 def test_isolated_tenants_keep_separate_runs_and_artifacts(tmp_path) -> None:
