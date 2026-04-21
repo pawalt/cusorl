@@ -70,7 +70,7 @@ def build_run_spec(
     algorithm_group_size: int,
     batch_size: int | None,
     resume: bool,
-    rollout_group_key: str,
+    rollout_group_key: str = "prompt",
     metadata: Mapping[str, Any] | None = None,
     adapter_version_prefix: str | None = None,
 ) -> RunSpec:
