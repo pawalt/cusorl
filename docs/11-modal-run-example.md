@@ -3,6 +3,10 @@
 This example is the minimal deployment adapter requested: core training stays in
 `cusorl`, and Modal only runs an imported launch call.
 
+`modal run` still executes the entry module with your local Python environment to
+register the app/function, so keep `cusorl` imports lazy in the remote worker path.
+The image's `python_version` controls runtime execution only.
+
 ## Files
 
 - `src/cusorl/launcher.py` defines `TrainingLaunchPlan` and `run_training_plan(...)`.
