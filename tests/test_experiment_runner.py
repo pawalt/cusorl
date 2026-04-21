@@ -43,6 +43,48 @@ class FixedRolloutBackend:
         ]
 
 
+class StateFormatAwareLearner:
+    """Learner with an explicit checkpoint format to verify runtime checks."""
+
+    STATE_FORMAT = "huggingface_lora_v1"
+
+    def __init__(self) -> None:
+        self._restore_calls = 0
+
+    def set_learning_rate(self, learning_rate: float) -> None:
+        del learning_rate
+
+    def set_seed(self, seed: int) -> None:
+        del seed
+
+    def train_step(
+        self,
+        episodes: Sequence[RolloutChoice],
+        algorithm=None,
+        metadata=None,
+    ):
+        del episodes, algorithm, metadata
+        return {
+            "mean_reward": 0.0,
+            "loss": 0.0,
+            "sample_count": 0,
+        }
+
+    def serialize_state(
+        self,
+        *,
+        checkpoint_root: None | object = None,
+    ) -> dict[str, object]:
+        del checkpoint_root
+        return {"format": "huggingface_lora_v1"}
+
+    def restore_state(self, state: dict[str, object], *, checkpoint_root=None) -> None:
+        del checkpoint_root
+        self._restore_calls += 1
+        if state.get("format") != "huggingface_lora_v1":
+            raise ValueError("state format mismatch")
+
+
 class RecordingModalRuntime:
     """Runtime stub capturing serving and metric side effects."""
 
@@ -246,6 +288,76 @@ def test_experiment_runner_resumes_from_checkpoint(tmp_path) -> None:
     assert checkpoint is not None
     assert checkpoint.iterations_completed == 3
     assert checkpoint.next_iteration == 4
+
+
+def test_experiment_runner_reports_state_format_mismatch(tmp_path) -> None:
+    store, registry, _, runtime, simple_runner = _build_test_runner(tmp_path)
+    mismatch_runner = ExperimentRunner(
+        ExperimentRunnerConfig(
+            rollout_backend=FixedRolloutBackend("good"),
+            reward_function=KeywordReward(
+                expectations={"prompt-1": "good", "prompt-2": "good"},
+                default=0.0,
+            ),
+            learner=StateFormatAwareLearner(),
+            registry=registry,
+            artifact_store=store,
+            modal_runtime=runtime,
+        )
+    )
+
+    spec = _base_run_spec("run-format-mismatch", 1)
+    simple_runner.run(spec)
+    try:
+        mismatch_runner.run(spec)
+    except ValueError as error:
+        assert "incompatible" in str(error)
+    else:
+        raise AssertionError("Expected learner-format mismatch to fail resume.")
+
+
+def test_experiment_runner_falls_back_to_seed_on_format_mismatch(tmp_path) -> None:
+    store, registry, _, runtime, runner = _build_test_runner(tmp_path)
+    run_learner = StateFormatAwareLearner()
+    # runner variable above uses SimplePolicyLearner and is not used for this case.
+    # Build a dedicated runner bound to the format-aware learner.
+    mismatch_runner = ExperimentRunner(
+        ExperimentRunnerConfig(
+            rollout_backend=FixedRolloutBackend("good"),
+            reward_function=KeywordReward(
+                expectations={"prompt-1": "good", "prompt-2": "good"},
+                default=0.0,
+            ),
+            learner=run_learner,
+            registry=registry,
+            artifact_store=store,
+            modal_runtime=runtime,
+        )
+    )
+
+    base_manifest = build_manifest(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        base_model_family="glm47",
+        adapter_version="legacy-active",
+        state=AdapterLifecycleState.ACTIVE,
+    )
+    registry.register(base_manifest)
+    store.write_weights(
+        base_manifest,
+        SimplePolicyLearner(action_space=("good", "bad")).serialize_state(
+            checkpoint_root=None,
+        ),
+    )
+
+    result = mismatch_runner.run(_base_run_spec("run-format-fallback", 1))
+
+    assert result.iterations == 1
+    assert result.active_adapter_version == "run-format-fallback-iter001"
+
+    active = registry.get_active("tenant-a", "project-b", "glm47")
+    assert active is not None
+    assert active.adapter_version == "run-format-fallback-iter001"
 
 
 def test_experiment_runner_rejects_resume_mismatch(tmp_path) -> None:

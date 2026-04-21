@@ -229,3 +229,19 @@ Keep `jj` history and Git history conceptually separate:
 
 - `jj` is where you move fast and reorganize safely
 - GitHub (or any Git remote) is your durable collaboration boundary
+
+### Additional operating defaults
+
+Use this exact command stack during implementation:
+
+1. `jj new -m "<short-feature>"` for local scratch work
+2. `jj log` after each meaningful refactor to keep history understandable
+3. `jj commit -m "feat(<area>): <what changed>"` when tests pass for a full slice
+
+Checklist before each `jj commit`:
+
+- `uv sync --group ml` only when the dependency set changed
+- `uv run ruff check .`
+- `uv run pytest`
+
+This repo should keep source, tests, docs, and schemas under `jj`; artifact folders and runtime traces stay outside.

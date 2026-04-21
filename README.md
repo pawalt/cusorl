@@ -56,6 +56,24 @@ Recent updates now include a testable local RL runtime:
 
 You can also run explicit algorithm modes from code via `RunSpec.algorithm` (`basic`, `grpo`, `gspo`).
 
+## Real HF + LoRA training smoke path
+
+For a real model-backed smoke run:
+
+```bash
+uv sync --group ml
+uv run python -m cusorl.demo \
+  --backend hf \
+  --hf-model-id Qwen/Qwen2.5-0.5B \
+  --rollout-backend local \
+  --iterations 2 \
+  --batch-size 3 \
+  --algorithm grpo
+```
+
+You can swap `Qwen/Qwen2.5-0.5B` with other HF checkpoints (for example 0.6B-class models).
+If you do, reduce batch size and sequence length first.
+
 Run a local demo:
 
 ```bash

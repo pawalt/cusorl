@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import itertools
-import random
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from uuid import uuid4
 
-from cusorl.learning.policy import SimplePolicyLearner
+from cusorl.learning.interfaces import LearnerProtocol
 from cusorl.learning.trajectory import RolloutEpisode
 from cusorl.monarch.models import (
     LearningAlgorithm,
@@ -37,7 +37,7 @@ class ExperimentRunnerConfig:
 
     rollout_backend: RolloutBackend
     reward_function: RewardFunction
-    learner: SimplePolicyLearner
+    learner: LearnerProtocol
     registry: AdapterRegistry
     artifact_store: ModalArtifactStore
     modal_runtime: ModalRuntime
@@ -52,8 +52,8 @@ class ExperimentRunner:
     def run(self, spec: RunSpec) -> RunResult:
         run_id = spec.run_id or uuid4().hex[:12]
         adapter_family = spec.base_model_family
-        self.config.learner.learning_rate = spec.learning_rate
-        self.config.learner._rng = random.Random(spec.run_seed)
+        self.config.learner.set_learning_rate(spec.learning_rate)
+        self.config.learner.set_seed(spec.run_seed)
 
         current, start_iteration, best_reward = self._get_or_resume(spec, run_id)
         active_version = current.adapter_version
@@ -127,7 +127,12 @@ class ExperimentRunner:
             )
             self.config.artifact_store.write_weights(
                 candidate_manifest,
-                self.config.learner.serialize_state(),
+                self.config.learner.serialize_state(
+                    checkpoint_root=self._learner_checkpoint_root(
+                        spec=spec,
+                        adapter_version=next_version,
+                    )
+                ),
             )
             self.config.registry.register(candidate_manifest)
 
@@ -237,9 +242,7 @@ class ExperimentRunner:
                 active is not None
                 and active.training_run_id == run_id
             ):
-                saved_state = self.config.artifact_store.read_weights(active)
-                if isinstance(saved_state, dict) and "weights" in saved_state:
-                    self.config.learner.restore_state(saved_state["weights"])
+                self._restore_learner_from_manifest(spec=spec, manifest=active)
                 next_iteration = self._infer_next_iteration_from_manifest(
                     active.adapter_version,
                     run_id,
@@ -276,9 +279,7 @@ class ExperimentRunner:
         if manifest.training_run_id is not None and manifest.training_run_id != run_id:
             raise ValueError("Resumed run references a different run id")
 
-        saved_state = self.config.artifact_store.read_weights(manifest)
-        if isinstance(saved_state, dict) and "weights" in saved_state:
-            self.config.learner.restore_state(saved_state["weights"])
+        self._restore_learner_from_manifest(spec=spec, manifest=manifest)
         return manifest, checkpoint.next_iteration, checkpoint.best_reward
 
     def _next_adapter_version(
@@ -297,10 +298,11 @@ class ExperimentRunner:
             base_model_family=spec.base_model_family,
         )
         if existing is not None:
-            state = self.config.artifact_store.read_weights(existing)
-            if isinstance(state, dict) and "weights" in state:
-                self.config.learner.restore_state(state["weights"])
-            return existing
+            try:
+                self._restore_learner_from_manifest(spec=spec, manifest=existing)
+                return existing
+            except ValueError:
+                pass
 
         base_adapter_version = f"{run_id}-seed"
         seed_manifest = self._build_manifest(
@@ -310,13 +312,49 @@ class ExperimentRunner:
             parent_version=None,
             training_state=AdapterLifecycleState.ACTIVE,
         )
+        seed_root = self._learner_checkpoint_root(
+            spec=spec,
+            adapter_version=base_adapter_version,
+        )
         self.config.artifact_store.write_weights(
             seed_manifest,
-            self.config.learner.serialize_state(),
+            self.config.learner.serialize_state(checkpoint_root=seed_root),
         )
         self.config.registry.register(seed_manifest)
         self.config.modal_runtime.refresh_adapter(seed_manifest)
         return seed_manifest
+
+    def _restore_learner_from_manifest(
+        self,
+        spec: RunSpec,
+        manifest: AdapterManifest,
+    ) -> None:
+        saved_state = self.config.artifact_store.read_weights(manifest)
+        if not isinstance(saved_state, dict):
+            raise ValueError("Stored learner checkpoint is missing or invalid.")
+        weights = saved_state.get("weights")
+        if not isinstance(weights, dict):
+            raise ValueError("Stored learner checkpoint is missing weight payload.")
+
+        expected_format = getattr(type(self.config.learner), "STATE_FORMAT", None)
+        saved_format = weights.get("format")
+        if (
+            isinstance(expected_format, str)
+            and isinstance(saved_format, str)
+            and saved_format != expected_format
+        ):
+            raise ValueError(
+                f"Checkpoint learner format '{saved_format}' is incompatible with "
+                f"learner '{expected_format}'."
+            )
+
+        self.config.learner.restore_state(
+            weights,
+            checkpoint_root=self._learner_checkpoint_root(
+                spec=spec,
+                adapter_version=manifest.adapter_version,
+            ),
+        )
 
     def _build_manifest(
         self,
@@ -394,6 +432,18 @@ class ExperimentRunner:
             created_at=existing.created_at if existing else None,
         )
         self.config.artifact_store.write_run_checkpoint(checkpoint)
+
+    def _learner_checkpoint_root(
+        self,
+        spec: RunSpec,
+        adapter_version: str,
+    ) -> Path:
+        return self.config.artifact_store.adapter_root_path(
+            spec.tenant_id,
+            spec.project_id,
+            spec.base_model_family,
+            adapter_version,
+        )
 
     @staticmethod
     def _infer_next_iteration_from_manifest(

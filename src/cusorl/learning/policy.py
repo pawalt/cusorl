@@ -6,6 +6,7 @@ import math
 import random
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from cusorl.learning.trajectory import RolloutChoice, RolloutEpisode
@@ -24,6 +25,7 @@ class SimplePolicyLearner:
     feature_buckets: int = 16
     learning_rate: float = 0.15
     random_seed: int = 7
+    STATE_FORMAT = "simple_policy_v1"
 
     def __post_init__(self) -> None:
         if not self.action_space:
@@ -37,6 +39,13 @@ class SimplePolicyLearner:
             for _ in range(self.feature_buckets)
         ]
         self._baseline = [0.0 for _ in range(self.feature_buckets)]
+
+    def set_learning_rate(self, learning_rate: float) -> None:
+        self.learning_rate = float(learning_rate)
+
+    def set_seed(self, seed: int) -> None:
+        self.random_seed = int(seed)
+        self._rng = random.Random(self.random_seed)
 
     def _bucket(self, prompt: str) -> int:
         bucket_seed = sum(ord(char) for char in prompt)
@@ -250,8 +259,14 @@ class SimplePolicyLearner:
     def _kl_proxy(probability: float) -> float:
         return math.log1p(1e-12 + (1.0 - probability))
 
-    def serialize_state(self) -> dict[str, object]:
+    def serialize_state(
+        self,
+        *,
+        checkpoint_root: Path | None = None,
+    ) -> dict[str, object]:
+        del checkpoint_root
         return {
+            "format": "simple_policy_v1",
             "weights": self._weights,
             "baseline": self._baseline,
             "feature_buckets": self.feature_buckets,
@@ -260,7 +275,13 @@ class SimplePolicyLearner:
             "random_seed": self.random_seed,
         }
 
-    def restore_state(self, state: dict[str, object]) -> None:
+    def restore_state(
+        self,
+        state: dict[str, object],
+        *,
+        checkpoint_root: Path | None = None,
+    ) -> None:
+        del checkpoint_root
         weights = state.get("weights")
         baseline = state.get("baseline")
         if (
