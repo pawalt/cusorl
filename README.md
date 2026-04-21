@@ -133,3 +133,43 @@ uv run python -m cusorl.demo --iterations 3 --batch-size 2 --run-id local-demo -
 `--no-resume` still seeds from the current active lineage for that base model family, so if that lineage is already used by another run id, use a new `--run-id` to avoid adapter version collisions.
 
 That command runs the first real training cycle end-to-end and writes run artifacts under `/tmp/cusorl`.
+
+## Modal Adapter Example
+
+Use the dedicated adapter script in `examples/modal_qwen_adapter.py` to launch training
+through a Modal function while still keeping the core logic importable:
+
+```bash
+source ~/.codex/modal.env
+export MODAL_ENVIRONMENT=peyton-agents
+uv run modal run examples/modal_qwen_adapter.py::main \
+  --run-id qwen-modal-demo \
+  --hf-model-id Qwen/Qwen2.5-0.5B \
+  --episodes-per-iteration 2 \
+  --max-iterations 1
+```
+
+You can also launch the same job from Python by passing a plain mapping into
+`run_training_plan(...)`:
+
+```python
+from cusorl import run_training_plan
+
+result = run_training_plan(
+    {
+        "tenant_id": "tenant-a",
+        "project_id": "project-b",
+        "base_model_family": "qwen2.5",
+        "base_checkpoint_hash": "sha256:qwen2.5-0.5b",
+        "run_id": "api-qwen-demo",
+        "backend": "hf",
+        "rollout_backend": "local",
+        "hf_model_id": "Qwen/Qwen2.5-0.5B",
+        "hf_device": "cpu",
+        "episodes_per_iteration": 2,
+        "max_iterations": 1,
+        "workspace_root": "/tmp/cusorl",
+    }
+)
+print(result.run_id, result.active_adapter_version, result.iterations)
+```

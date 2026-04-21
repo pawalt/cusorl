@@ -1,0 +1,57 @@
+# Modal Run Example
+
+This example is the minimal deployment adapter requested: core training stays in
+`cusorl`, and Modal only runs an imported launch call.
+
+## Files
+
+- `src/cusorl/launcher.py` defines `TrainingLaunchPlan` and `run_training_plan(...)`.
+- `examples/modal_qwen_adapter.py` defines the Modal function and local entrypoint.
+
+`run_training_plan(...)` is host-agnostic and can be used from plain Python code:
+
+- services,
+- Ray actors,
+- torchrun entry scripts,
+- notebooks,
+- and Modal functions.
+
+## Remote invocation
+
+From the repository root:
+
+```bash
+source ~/.codex/modal.env
+export MODAL_ENVIRONMENT=peyton-agents
+uv run modal run examples/modal_qwen_adapter.py::main \
+  --run-id qwen-modal-demo \
+  --hf-model-id Qwen/Qwen2.5-0.5B \
+  --episodes-per-iteration 2 \
+  --max-iterations 1
+```
+
+## Local parity path
+
+Use the same data model without Modal:
+
+```python
+from cusorl.launcher import run_training_plan
+
+run_training_plan(
+    {
+        "tenant_id": "tenant-a",
+        "project_id": "project-b",
+        "base_model_family": "qwen2.5",
+        "base_checkpoint_hash": "sha256:qwen2.5-0.5b",
+        "run_id": "api-qwen-demo",
+        "backend": "hf",
+        "rollout_backend": "local",
+        "hf_model_id": "Qwen/Qwen2.5-0.5B",
+        "episodes_per_iteration": 2,
+        "max_iterations": 1,
+    }
+)
+```
+
+This keeps Modal execution code small and replaceable while preserving
+unit-testable core behavior in `cusorl`.

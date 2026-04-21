@@ -1,5 +1,20 @@
 # Progress Log
 
+## 2026-04-21: Host Launch Helpers + Modal Adapter Example
+
+I added an importable host-layer API in `src/cusorl/launcher.py` so callers can launch runs without importing Modal:
+
+- `TrainingLaunchPlan` now normalizes payloads (including prompt/action/lora-module lists).
+- `run_training_plan(...)` now wires a `TrainingLaunchPlan` into `run_training(...)` and supports payload or typed input.
+
+I added a concrete Modal adapter example in `examples/modal_qwen_adapter.py` and the associated plan:
+
+- deploy-only glue now lives in the example adapter,
+- core orchestrator still owns algorithm, resume, registry, and checkpoint behavior,
+- modal function uses mounted workspace (`/workspace`) plus `cusorl-artifacts` volume and returns `RunResult` JSON.
+
+I also added tests for payload normalization and the launch helper and updated docs to show local-vs-Modal parity paths.
+
 ## 2026-04-21: Baseline Alignment
 
 I confirmed the repo already has a clean Monarch-first control-plane with:

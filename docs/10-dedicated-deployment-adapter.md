@@ -1,7 +1,8 @@
 # Deployment Host Model
 
-You are right that Modal should not own the framework logic.  
-The goal is one importable Python core (`cusorl`) and an execution host that already knows how to run an imported Python function.
+Modal should not own the framework logic.  
+The goal is one importable Python core (`cusorl`) and an execution host that already knows
+how to run an imported Python function.
 
 Treat the execution host like `torchrun` or Ray:
 
@@ -10,7 +11,8 @@ Treat the execution host like `torchrun` or Ray:
 - calls `run_training(...)`,
 - and exits with run artifacts in shared storage.
 
-There is no separate in-repo deployment adapter layer required for phase 1.
+Phase 1 uses one lightweight adapter module (`examples/modal_qwen_adapter.py`) that only
+builds launch payloads and calls into `run_training(...)`.
 
 ## What stays in core (`cusorl`)
 
@@ -20,7 +22,7 @@ There is no separate in-repo deployment adapter layer required for phase 1.
 - Local programmatic invocation (`run_training(...)` and `build_*` helpers).
 - Unit tests for training semantics.
 
-These pieces must continue to run with:
+These pieces continue to run with:
 
 - no `modal` imports,
 - no hidden host assumptions,
@@ -38,8 +40,12 @@ These pieces must continue to run with:
 4. Call `run_training(...)` directly.
 5. Return/emit final `RunResult` and publish artifacts to the mounted workspace.
 
-The only execution-host-specific code you need is the function wrapper in the
-outer deployment package (your existing Modal function module).
+The execution-host-specific layer for now is the deployment adapter module and Modal wiring:
+
+- image/runtime definition
+- volume mount + secret wiring
+- remote function declaration
+- result return path
 
 ## Runtime extension points for Megatron + SGLang
 
