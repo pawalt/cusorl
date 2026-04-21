@@ -1,5 +1,21 @@
 # Progress Log
 
+## 2026-04-21: Modal CLI Installed in uv Environment
+
+I added `modal` to the project `dev` dependency group and synced the lockfile so the local CLI comes from the uv environment (`.venv/bin/modal`).
+
+Verification:
+
+- `uv run modal --version` now returns `1.4.2`.
+- `uv run modal run examples/modal_qwen_adapter.py::main --help` prints CLI usage without touching a globally installed `modal`.
+
+Command pattern to ensure local CLI usage:
+
+```bash
+cd /home/ec2-user/projects/cusorl
+uv run modal run examples/modal_qwen_adapter.py::main --help
+```
+
 ## 2026-04-21: Modal CLI Import Boundary Fixed + Verified Qwen Run
 
 I fixed the adapter so `uv run modal run ...` can execute under the local CLI interpreter without importing
