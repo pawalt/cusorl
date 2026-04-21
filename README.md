@@ -59,7 +59,7 @@ You can also run explicit algorithm modes from code via `RunSpec.algorithm` (`ba
 Run a local demo:
 
 ```bash
-uv run python -m cusorl.demo --iterations 3 --batch-size 2
+uv run python -m cusorl.demo --iterations 3 --batch-size 2 --algorithm grpo
 ```
 
 That command runs the first real training cycle end-to-end and writes run artifacts under `/tmp/cusorl`.

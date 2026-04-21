@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from cusorl.learning import SimplePolicyLearner
-from cusorl.monarch.models import RunSpec
+from cusorl.monarch.models import LearningAlgorithm, RunSpec
 from cusorl.monarch.registry import AdapterRegistry
 from cusorl.monarch.runner import ExperimentRunner, ExperimentRunnerConfig
 from cusorl.platform.modal import NoopModalRuntime
@@ -25,6 +25,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--iterations", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=3)
+    parser.add_argument(
+        "--algorithm",
+        choices=[algorithm.value for algorithm in LearningAlgorithm],
+        default=LearningAlgorithm.GRPO.value,
+    )
+    parser.add_argument("--algorithm-group-size", type=int, default=1)
     parser.add_argument("--run-id", default="local-demo")
     return parser.parse_args()
 
@@ -72,6 +78,8 @@ def main() -> None:
             prompts=("prompt-1", "prompt-2", "prompt-3"),
             episodes_per_iteration=args.batch_size,
             max_iterations=args.iterations,
+            algorithm=LearningAlgorithm(args.algorithm),
+            algorithm_group_size=args.algorithm_group_size,
             learning_rate=0.2,
             promotion_threshold=0.0,
             target_actions=("good", "bad"),
