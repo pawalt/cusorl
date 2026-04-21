@@ -107,3 +107,20 @@ Validation for this step:
 - `uv run pytest -q`
 
 Result: all checks passed.
+
+## 2026-04-21: Host-Driven Modal Execution
+
+I aligned the code with your assumption that deployment is external and Modal is just the execution host (like `torchrun`).
+
+- introduced `src/cusorl/platform/runtime.py` with `ExecutionRuntime` + `NoopExecutionRuntime`.
+- updated core runner and API to depend on `ExecutionRuntime` (generic callbacks) instead of Modal-named contracts.
+- kept `src/cusorl/platform/modal.py` only as a compatibility shim aliasing old names.
+- updated runtime docs (`docs/07`, `docs/08`, `docs/10`) to describe host-driven execution where the Modal function simply calls `run_training(...)`.
+- added `tests/test_platform_runtime.py` coverage for the new execution runtime contract and shim.
+
+Validation:
+
+- `uv run ruff check src tests`
+- `uv run pytest -q`
+
+Result: all checks passed.

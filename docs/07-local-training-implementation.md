@@ -9,7 +9,7 @@ The local runtime is a fully testable subset of the target system.
 - `SimplePolicyLearner` updates a lightweight local policy model.
 - `AdapterRegistry` and `ModalArtifactStore` version, persist, and list adapter artifacts.
 - `ExperimentRunner` executes the full loop: rollout -> reward -> train -> write candidate -> promote.
-- Modal touches are only through a protocol boundary (`ModalRuntime`) so every part can be unit-tested locally.
+- Runtime touches are only through a protocol boundary (`ExecutionRuntime`) so every part can be unit-tested locally.
 - `RunSpec.resume` + persisted `RunCheckpoint` state allow deterministic resume from the last completed iteration.
 
 This gives a real training loop with working parameter updates while keeping the Modal integration intentionally small.
@@ -48,7 +48,7 @@ Prompt source
 - `RunCheckpoint` is written per iteration for deterministic resume behavior.
 
 ### `cusorl.platform`
-- `ModalRuntime` protocol for deployment hooks such as:
+- `ExecutionRuntime` protocol for deployment hooks such as:
   - refreshing the active adapter in serving
   - publishing run metrics
 - Default implementation is no-op.

@@ -12,7 +12,7 @@ from cusorl.learning.interfaces import LearnerProtocol
 from cusorl.monarch.models import LearningAlgorithm, RunResult, RunSpec
 from cusorl.monarch.registry import AdapterRegistry
 from cusorl.monarch.runner import ExperimentRunner, ExperimentRunnerConfig
-from cusorl.platform.modal import ModalRuntime, NoopModalRuntime
+from cusorl.platform.runtime import ExecutionRuntime, NoopExecutionRuntime
 from cusorl.rewards import ConstantReward, KeywordReward, RewardFunction
 from cusorl.serving import (
     LocalPolicyRolloutBackend,
@@ -265,7 +265,7 @@ def run_training(
     reward_function: RewardFunction | None = None,
     artifact_store: ModalArtifactStore | None = None,
     registry: AdapterRegistry | None = None,
-    modal_runtime: ModalRuntime | None = None,
+    modal_runtime: ExecutionRuntime | None = None,
 ) -> RunResult:
     """Launch one full training run from Python.
 
@@ -323,7 +323,7 @@ def run_training(
     if registry is None:
         registry = AdapterRegistry(artifact_store)
     if modal_runtime is None:
-        modal_runtime = NoopModalRuntime()
+        modal_runtime = NoopExecutionRuntime()
 
     config = ExperimentRunnerConfig(
         rollout_backend=rollout_backend_impl,

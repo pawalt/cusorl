@@ -10,13 +10,13 @@ The boundary rule is simple: Monarch code never depends on a concrete server sta
 ## Core interfaces
 
 - `Monarch` calls rollout via `RolloutBackend` (`serving/rollout.py`).
-- `Monarch` calls serving mutation via `ModalRuntime` (`platform/modal.py`).
+- `Monarch` calls serving mutation via `ExecutionRuntime` (`platform/runtime.py`).
 - `Monarch` persists and discovers state via `ModalArtifactStore` (`storage/artifacts.py`).
 - `Monarch` enforces lifecycle with `AdapterRegistry` (`monarch/registry.py`).
 
 ## Minimal modal layer
 
-`platform/modal.py` stays intentionally small:
+`platform/runtime.py` stays intentionally small:
 
 1. `refresh_adapter` is a callback when a candidate version is promoted.
 2. `publish_metrics` is a callback for observability.

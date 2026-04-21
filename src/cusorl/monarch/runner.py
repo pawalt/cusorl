@@ -19,7 +19,7 @@ from cusorl.monarch.models import (
     RunState,
 )
 from cusorl.monarch.registry import AdapterRegistry
-from cusorl.platform.modal import ModalRuntime
+from cusorl.platform.runtime import ExecutionRuntime
 from cusorl.rewards import RewardFunction
 from cusorl.schemas import (
     AdapterArtifact,
@@ -40,7 +40,7 @@ class ExperimentRunnerConfig:
     learner: LearnerProtocol
     registry: AdapterRegistry
     artifact_store: ModalArtifactStore
-    modal_runtime: ModalRuntime
+    modal_runtime: ExecutionRuntime
 
 
 class ExperimentRunner:
