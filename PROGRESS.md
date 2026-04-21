@@ -219,3 +219,17 @@ I re-ran the end-to-end GSM8K run to validate:
 - result: completed `RunResult` with `state=completed`, `iterations=1`, and a promoted adapter version.
 
 I also checked `modal app logs` on the run and confirmed logs were emitted from a successful training flow.
+
+## 2026-04-21: GSM8K `hf://` Dataset Reference Support
+
+I fixed dataset loading so the Modal GSM8K adapter accepts `--dataset-path hf://datasets/...` again and resolves it to Hugging Face dataset loading instead of treating it as a local file path.
+
+Regression coverage now includes:
+
+- `test_parse_remote_dataset_reference`
+- `test_build_gsm8k_task_bundle_from_local_json`
+
+Validation run:
+
+- command: `uv run modal run examples/modal_gsm8k_adapter.py::main --run-id gsm8k-qwen-verify-5 --hf-model-id Qwen/Qwen2.5-0.5B --dataset-path hf://datasets/openai/gsm8k --episodes-per-iteration 1 --max-iterations 1 --max-examples 2`
+- result: completed training run with model download traces, dataset download traces, and iteration metric output.
