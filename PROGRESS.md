@@ -1,5 +1,21 @@
 # Progress Log
 
+## 2026-04-21: Modal CLI Import Boundary Fixed + Verified Qwen Run
+
+I fixed the adapter so `uv run modal run ...` can execute under the local CLI interpreter without importing
+`cusorl` at module import time. The Modal entrypoint now keeps imports of `cusorl` inside the remote worker,
+which avoids the local Python 3.9 import path issue and keeps the adapter thin.
+
+I validated a real end-to-end remote call with:
+
+- `source ~/.codex/modal.env`
+- `export MODAL_ENVIRONMENT=peyton-agents`
+- `uv run modal run examples/modal_qwen_adapter.py::main --run-id qwen2.5-0.5b-modal-smoke --max-iterations 1 --episodes-per-iteration 1 --hf-generation-max-new-tokens 8`
+
+The run returned a completed `RunResult` with `run_id=qwen2.5-0.5b-modal-smoke` and one RL iteration.
+
+I also fixed the function resource contract by setting a valid `ephemeral_disk` for this Modal environment.
+
 ## 2026-04-21: Host Launch Helpers + Modal Adapter Example
 
 I added an importable host-layer API in `src/cusorl/launcher.py` so callers can launch runs without importing Modal:
