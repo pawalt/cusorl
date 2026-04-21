@@ -55,6 +55,7 @@ def test_huggingface_roundtrip_and_resume(tmp_path):
     assert state["format"] == "huggingface_lora_v1"
     assert (tmp_path / "adapter.bin").exists()
     assert (tmp_path / "optimizer.pt").exists()
+    assert (tmp_path / "adapter_peft").is_dir()
 
     restored = HuggingFacePolicyLearner(
         model_id=model_id,

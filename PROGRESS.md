@@ -1,5 +1,38 @@
 # Progress Log
 
+## 2026-04-21: SGLang-First Rollout Path + Clustered Modal Adapter
+
+I moved the real training path toward the topology you asked for:
+
+- HF-backed runs now default to SGLang rollout unless a caller explicitly asks for local rollout.
+- `SglangRolloutBackend` now speaks SGLang-style `/generate` and `/v1/completions` payloads and carries adapter identity through `lora_path`.
+- `HuggingFacePolicyLearner.serialize_state(...)` now emits a PEFT adapter directory (`adapter_peft`) in addition to the internal checkpoint payload, so SGLang can load promoted LoRAs directly from the shared artifact workspace.
+
+I also replaced the deleted GSM8K Modal example with a real clustered shape:
+
+- rank 0 runs training
+- rank 1 runs a real `sglang.launch_server`
+- promoted adapters are synchronized through the shared artifact volume and dynamically loaded into SGLang via `/load_lora_adapter`
+
+This is no longer the fake local HTTP adapter path for the Modal example. The lightweight `sglang_http_server.py` remains only as a test double.
+
+Validation on the local repo:
+
+- `uv run ruff check src tests examples`
+- `uv run pytest -q`
+
+Result:
+
+- lint passes
+- `38 passed, 1 skipped`
+
+Modal verification status for the clustered adapter:
+
+- first `H100:8`-disabled clustered attempt exposed a real SGLang runtime issue: `sgl_kernel` on Hopper required `libnuma.so.1`
+- I updated the image to include the low-level packages used in the multinode guide (`libnuma1`, `libibverbs*`, `libhwloc15`, `libnl-route-3-200`)
+- reran the clustered job with `gpu="H100:8"` and `rdma=True`
+- that rerun is intended to verify SGLang kernel initialization plus dynamic LoRA load on the rollout node
+
 ## 2026-04-21: Modal Run Logging + HF Secret Wiring
 
 I added explicit training telemetry to the Modal runtime path so runs now emit meaningful progress in the Modal logs:

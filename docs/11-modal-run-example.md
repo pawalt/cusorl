@@ -3,6 +3,11 @@
 This example is the minimal deployment adapter requested: core training stays in
 `cusorl`, and Modal only runs an imported launch call.
 
+For actual RL rollout, the repo now treats SGLang as the default transport for
+HF-backed runs. The single-node adapter in `examples/modal_qwen_adapter.py` is
+still useful as a host-integration smoke test, but the real trainer/rollout split
+example is now `examples/modal_gsm8k_adapter.py`.
+
 `modal run` still executes the entry module with your local Python environment to
 register the app/function, so keep `cusorl` imports lazy in the remote worker path.
 The image's `python_version` controls runtime execution only.
@@ -63,3 +68,27 @@ run_training_plan(
 
 This keeps Modal execution code small and replaceable while preserving
 unit-testable core behavior in `cusorl`.
+
+## Clustered trainer + rollout example
+
+The clustered path mirrors the multinode guide more closely:
+
+- rank 0 runs learner/orchestration
+- rank 1 runs a real `sglang.launch_server`
+- both nodes use `H100:8`
+- Modal clustering is launched with `rdma=True`
+
+Run it with:
+
+```bash
+source ~/.codex/modal.env
+export MODAL_ENVIRONMENT=peyton-agents
+uv run modal run examples/modal_gsm8k_adapter.py::main \
+  --run-id gsm8k-sglang-cluster \
+  --hf-model-id Qwen/Qwen2.5-0.5B \
+  --max-examples 16 \
+  --episodes-per-iteration 2 \
+  --max-iterations 1
+```
+
+That example is the canonical Modal path for real SGLang-backed rollout.

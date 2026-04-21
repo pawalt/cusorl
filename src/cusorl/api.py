@@ -170,15 +170,18 @@ def build_learner(
 
 def build_rollout_backend(
     *,
-    rollout_backend: str,
+    rollout_backend: str | None,
     learner_backend: str,
     learner: LearnerProtocol,
     sglang_endpoint: str | None = None,
     generation_config: Mapping[str, Any] | None = None,
 ) -> RolloutBackend:
     """Build rollout transport from requested mode."""
-    rollout_backend_lower = rollout_backend.lower()
     learner_backend_lower = learner_backend.lower()
+    if rollout_backend is None:
+        rollout_backend_lower = "sglang" if learner_backend_lower == "hf" else "local"
+    else:
+        rollout_backend_lower = rollout_backend.lower()
 
     if rollout_backend_lower == "local":
         if learner_backend_lower == "simple":
@@ -197,7 +200,7 @@ def build_rollout_backend(
             generation_config=dict(generation_config or {}),
         )
 
-    raise ValueError(f"Unsupported rollout backend: {rollout_backend}")
+    raise ValueError(f"Unsupported rollout backend: {rollout_backend_lower}")
 
 
 def build_reward_function(
@@ -248,7 +251,7 @@ class TrainingOptions:
     workspace_root: str | Path = "/tmp/cusorl"
     metadata: Mapping[str, Any] | None = None
     backend: str = "simple"
-    rollout_backend: str = "local"
+    rollout_backend: str | None = None
     hf_model_id: str = "hf-internal-testing/tiny-random-Qwen2ForCausalLM"
     hf_device: str = "auto"
     hf_max_sequence_length: int = 64
@@ -291,6 +294,7 @@ def run_training(
         raise ValueError("Run spec is required")
 
     if using_options:
+        assert options is not None
         if learner is None:
             learner = _build_default_learner(run_spec=run_spec, options=options)
         if rollout_backend_impl is None:

@@ -63,7 +63,7 @@ class TrainingLaunchPlan:
     workspace_root: str | Path = "/tmp/cusorl"
     metadata: Mapping[str, Any] | None = None
     backend: str = "hf"
-    rollout_backend: str = "local"
+    rollout_backend: str | None = None
     hf_model_id: str = DEFAULT_QWEN_MODEL_ID
     hf_device: str = "cpu"
     hf_max_sequence_length: int = 64

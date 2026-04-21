@@ -236,6 +236,7 @@ class HuggingFacePolicyLearner:
             "checkpoint_files": {
                 "adapter": "adapter.bin",
                 "optimizer": "optimizer.pt",
+                "serving_adapter_dir": "adapter_peft",
             },
             "state_meta": {
                 "model_id": self.model_id,
@@ -256,6 +257,10 @@ class HuggingFacePolicyLearner:
             return metadata
 
         checkpoint_root.mkdir(parents=True, exist_ok=True)
+        serving_adapter_dir = checkpoint_root / metadata["checkpoint_files"][
+            "serving_adapter_dir"
+        ]
+        self.model.save_pretrained(serving_adapter_dir)
         self._torch.save(
             self._extract_lora_state(),
             checkpoint_root / metadata["checkpoint_files"]["adapter"],

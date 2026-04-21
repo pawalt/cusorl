@@ -74,7 +74,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--rollout-backend",
         choices=["local", "sglang"],
-        default="local",
+        default="sglang",
         help="Use local rollout via learner.generate() or external SGLang endpoint.",
     )
     parser.add_argument(

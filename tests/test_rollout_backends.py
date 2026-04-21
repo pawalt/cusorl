@@ -60,3 +60,26 @@ def test_sglang_rollout_backend_parses_simple_payload(monkeypatch) -> None:
     choices = backend.generate(["prompt"], "v1", 1)
     assert len(choices) == 1
     assert responses
+    assert choices[0].action == "done"
+
+
+def test_sglang_rollout_backend_parses_native_generate_payload(monkeypatch) -> None:
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def read(self):
+            return '[{"text": "native-done"}]'
+
+    def fake_urlopen(*args, **kwargs):
+        del args, kwargs
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    backend = SglangRolloutBackend("https://example.test")
+    choices = backend.generate(["prompt"], "adapter-a", 2)
+    assert len(choices) == 1
+    assert choices[0].action == "native-done"

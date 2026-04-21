@@ -1,5 +1,7 @@
 """Modal-host adapter for launching a real CUSoRL training request."""
 
+# pyright: reportCallIssue=false
+
 from __future__ import annotations
 
 import json
@@ -22,6 +24,13 @@ DEFAULT_QWEN_MODEL_ID = "Qwen/Qwen2.5-0.5B"
 REMOTE_SRC_PATH = "/opt/cusorl/src"
 ARTIFACT_WORKSPACE = "/workspace"
 HF_SECRET = modal.Secret.from_name("huggingface-secret")
+
+
+def _metric_float(metrics: Mapping[str, object], key: str) -> float:
+    value = metrics.get(key)
+    if isinstance(value, int | float):
+        return float(value)
+    return 0.0
 
 class _ModalRuntime:
     """Runtime hook used only by the Modal worker for lightweight telemetry."""
@@ -49,8 +58,8 @@ class _ModalRuntime:
             "promoted={promoted}".format(
                 iteration=metrics.get("iteration", "unknown"),
                 run_id=run_id,
-                loss=float(metrics.get("loss", 0.0)),
-                mean_reward=float(metrics.get("mean_reward", 0.0)),
+                loss=_metric_float(metrics, "loss"),
+                mean_reward=_metric_float(metrics, "mean_reward"),
                 sample_count=metrics.get("sample_count", 0),
                 promoted=metrics.get("promoted", False),
             ),
