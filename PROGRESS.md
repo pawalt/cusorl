@@ -86,3 +86,24 @@ I also added tests around this API to keep it safe without the CLI:
 - `test_run_training_rejects_run_spec_without_dependencies` locks in required behavior when callers pass explicit specs.
 
 I ran `run_training` directly from Python against a real Hugging Face checkpoint (`Qwen/Qwen2.5-0.5B`) on CPU with LoRA, and got a completed run with an active `qwen-import-demo-iter001` adapter. The same path also works through `uv run python -m cusorl.demo`.
+
+## 2026-04-21: Dedicated Deployment Adapter Design
+
+I added a focused architecture doc that defines a dedicated deployment adapter boundary for Modal:
+
+- core execution remains importable Python (`cusorl`) with no Modal imports required,
+- adapter layer is responsible only for run packaging, Modal entrypoints, and status/result plumbing,
+- Modal remains a very thin launch surface that calls existing `run_training(...)` contracts rather than owning algorithm logic.
+
+The new doc is:
+
+- `docs/10-dedicated-deployment-adapter.md`
+
+I also added it to the docs reading sequence in `docs/README.md`.
+
+Validation for this step:
+
+- `uv run ruff check src tests`
+- `uv run pytest -q`
+
+Result: all checks passed.

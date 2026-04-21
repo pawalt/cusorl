@@ -19,6 +19,7 @@ This doc set turns the ideas in `~/projects/monarchlearning` and `~/projects/mul
 8. [07-local-training-implementation.md](./07-local-training-implementation.md)
 9. [08-runtime-contracts.md](./08-runtime-contracts.md)
 10. [09-hf-megatron-sglang-implementation.md](./09-hf-megatron-sglang-implementation.md)
+11. [10-dedicated-deployment-adapter.md](./10-dedicated-deployment-adapter.md)
 
 ## Design inputs from the local repos
 
