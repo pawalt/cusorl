@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -49,10 +49,36 @@ class RunSpec(BaseModel):
     adapter_version_prefix: str | None = None
     rollout_group_key: str = "prompt"
     lora_target_modules: tuple[str, ...] = ("qkv",)
+    resume: bool = True
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     def get_batch_size(self) -> int:
         return self.batch_size or self.episodes_per_iteration
+
+
+class RunCheckpoint(BaseModel):
+    """Persisted state for resumable training runs."""
+
+    schema_version: Literal["run_checkpoint.v1"] = "run_checkpoint.v1"
+    run_id: str = Field(min_length=1)
+    tenant_id: str = Field(min_length=1)
+    project_id: str = Field(min_length=1)
+    base_model_family: str = Field(min_length=1)
+    base_checkpoint_hash: str = Field(min_length=1)
+    algorithm: LearningAlgorithm
+    run_seed: int
+    lora_rank: int = Field(gt=0)
+    lora_alpha: int = Field(gt=0)
+    lora_dropout: float = Field(ge=0.0, le=1.0)
+    iterations_target: int = Field(gt=0)
+    iterations_completed: int = Field(ge=0)
+    next_iteration: int = Field(gt=0)
+    active_adapter_version: str = Field(min_length=1)
+    best_reward: float
+    state: RunState = RunState.RUNNING
+    state_version: int = 1
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class RunIterationMetric(BaseModel):

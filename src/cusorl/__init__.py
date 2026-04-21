@@ -1,6 +1,6 @@
 """Core package for the cusorl framework scaffold."""
 
-from cusorl.monarch.models import RunResult, RunSpec, RunState
+from cusorl.monarch.models import RunCheckpoint, RunResult, RunSpec, RunState
 from cusorl.schemas.adapter import (
     AdapterArtifact,
     AdapterLifecycleState,
@@ -18,6 +18,7 @@ __all__ = [
     "ModalArtifactStore",
     "ModalVolumeLayout",
     "RunResult",
+    "RunCheckpoint",
     "RunSpec",
     "RunState",
 ]

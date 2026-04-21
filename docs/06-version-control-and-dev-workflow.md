@@ -205,6 +205,7 @@ For this project, I would use:
 4. Modal volumes as the backing store for base weights, datasets, checkpoints, and adapters
 5. a manifest-based registry layer that points at those volume paths
 6. CI for unit tests first, Modal cluster tests second
+7. per-run checkpoints in artifact storage for deterministic resume in `RunCheckpoint`
 
 That is the smallest setup that still matches the needs of a real RL training framework rather than a normal Python app.
 

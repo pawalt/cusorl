@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from cusorl.monarch.models import RunCheckpoint
 from cusorl.schemas import AdapterManifest
 from cusorl.storage.modal_layout import ModalVolumeLayout
 
@@ -93,6 +94,26 @@ class ModalArtifactStore:
         root = self._local(self.layout.project_root(tenant_id, project_id))
         return root / "runs" / run_id / "metrics.jsonl"
 
+    def run_root_path(
+        self,
+        tenant_id: str,
+        project_id: str,
+        run_id: str,
+    ) -> Path:
+        return (
+            self._local(self.layout.project_root(tenant_id, project_id))
+            / "runs"
+            / run_id
+        )
+
+    def run_checkpoint_path(
+        self,
+        tenant_id: str,
+        project_id: str,
+        run_id: str,
+    ) -> Path:
+        return self.run_root_path(tenant_id, project_id, run_id) / "checkpoint.json"
+
     def write_manifest(self, manifest: AdapterManifest) -> Path:
         payload = manifest.model_dump(mode="json")
         payload["created_at"] = payload["created_at"] or datetime.now(
@@ -164,3 +185,35 @@ class ModalArtifactStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as file:
             file.write(json.dumps(payload, sort_keys=True) + "\n")
+
+    def write_run_checkpoint(self, checkpoint: RunCheckpoint) -> Path:
+        payload = checkpoint.model_dump(mode="json")
+        payload["updated_at"] = datetime.now(tz=UTC).isoformat()
+        if payload["created_at"] is None:
+            payload["created_at"] = payload["updated_at"]
+
+        path = self.run_checkpoint_path(
+            tenant_id=checkpoint.tenant_id,
+            project_id=checkpoint.project_id,
+            run_id=checkpoint.run_id,
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8") as file:
+            json.dump(payload, file, indent=2, sort_keys=True)
+        return path
+
+    def read_run_checkpoint(
+        self,
+        tenant_id: str,
+        project_id: str,
+        run_id: str,
+    ) -> RunCheckpoint | None:
+        path = self.run_checkpoint_path(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            run_id=run_id,
+        )
+        if not path.exists():
+            return None
+        with path.open("r", encoding="utf-8") as file:
+            return RunCheckpoint.model_validate(json.load(file))

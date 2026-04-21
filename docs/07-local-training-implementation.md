@@ -10,6 +10,7 @@ The local runtime is a fully testable subset of the target system.
 - `AdapterRegistry` and `ModalArtifactStore` version, persist, and list adapter artifacts.
 - `ExperimentRunner` executes the full loop: rollout -> reward -> train -> write candidate -> promote.
 - Modal touches are only through a protocol boundary (`ModalRuntime`) so every part can be unit-tested locally.
+- `RunSpec.resume` + persisted `RunCheckpoint` state allow deterministic resume from the last completed iteration.
 
 This gives a real training loop with working parameter updates while keeping the Modal integration intentionally small.
 
@@ -37,13 +38,14 @@ Prompt source
 
 ### `cusorl.storage`
 - Uses local filesystem with the same path conventions as the Modal layout.
-- Persists manifests and weight payloads in a deterministic structure.
+- Persists manifests, weight payloads, and run checkpoints in a deterministic structure.
 - Isolates artifact lifecycle from source-control concerns.
 
 ### `cusorl.monarch`
 - Owns orchestration types (`RunSpec`, `RunResult`) and lifecycle transitions.
 - Coordinates run loops and adapter promotion policies in `ExperimentRunner`.
 - Keeps execution-plane calls behind interfaces, not embedded in business logic.
+- `RunCheckpoint` is written per iteration for deterministic resume behavior.
 
 ### `cusorl.platform`
 - `ModalRuntime` protocol for deployment hooks such as:

@@ -1,52 +1,40 @@
-# Progress Log
+# Progress
 
 ## Current Objective
-Build the first working Monarch-first runtime slice: local, unit-testable run orchestration that produces and promotes LoRA-style adapter artifacts.
+Build a working Monarch-first training slice where most logic is local, testable code, while Modal-facing hooks remain thin.
 
-## 2026-04-21 01:16
-Created the initial architecture docs so the team has a shared frame for control-plane vs. execution-plane boundaries.
+## What Is Working
 
-## 2026-04-21 01:33
-Adjusted the architecture around a single-cluster execution model with explicit async RL, reward pluggability, and RDMA-aware data movement assumptions.
+- Core local RL loop is complete:
+  - rollout interface
+  - reward scoring
+  - policy learner (basic/GRPO/GSPO)
+  - adapter manifest registry
+  - filesystem-backed artifact store
+  - run orchestration and promotion transitions
+- The first end-to-end local training demo runs and writes candidate + active adapter artifacts.
+- Modal integration is still protocol-based and no larger than boundary callbacks (`refresh_adapter`, `publish_metrics`).
+- Resume is now artifact-driven:
+  - each iteration writes a `RunCheckpoint`
+  - runner restores learner state and resumes at `next_iteration` when `run_id` matches an existing checkpoint
+  - config mismatches (base model family, LoRA rank/alpha/dropout) fail fast
 
-## 2026-04-21 01:38
-Captured version-control strategy: `jj` for local workflow, `uv` for isolation, and Modal-volume-based artifact storage.
+## What Changed In This Milestone
 
-## 2026-04-21 01:45
-Initialized the Python repository scaffold and baseline CI, including:
-- `uv` dependency/lint/test lifecycle
-- Pydantic schema for adapter manifests
-- Modal volume layout helpers
-- initial tests for the schema and path conventions
+- Added `RunCheckpoint` model and checkpoint persistence in `ModalArtifactStore`.
+- Added resume-aware runner path (`ExperimentRunner._get_or_resume`) with learner state restoration.
+- Added checkpoint validation before resume and per-iteration checkpoint writes.
+- Extended demo CLI with:
+  - `--workspace-root`
+  - `--resume / --no-resume`
+- Added regression tests:
+  - resume continuation
+  - checkpoint mismatch rejection
+  - runtime callback recordings
+  - run checkpoint round-trip
 
-## 2026-04-21 01:58
-Shifted from docs-only work to execution implementation:
-- started planning for non-Modal core modules first
-- kept Modal integration intentionally minimal and injectable
-- prepared to build registry, learner, and runner boundaries for deterministic local testing
+## Immediate Next Milestone
 
-## 2026-04-21 02:15
-Added the first working core runtime slice:
-- local rollout/trajectory types
-- tiny policy learner with REINFORCE-style updates
-- reward plugin protocol and keyword-based reward implementation
-- filesystem artifact store for manifests, adapter weights, and run metrics
-- adapter registry with lifecycle transitions
-- experiment runner that executes full train cycles and writes artifacts
-- demo entrypoint for a local run
-- new unit tests for policy, registry transitions, and end-to-end run execution
-
-## 2026-04-21 02:44
-Completed the first full in-repo training behavior:
-- fixed the end-to-end runner failure and made the local demo path reliable
-- added algorithm-aware training modes (`basic`, `grpo`, `gspo`) in the learner
-- made rollout grouping explicit in the runner for GRPO/GSPO style updates
-- ensured adapter manifests include LoRA target modules and promotion updates now archive previous active candidates
-- strengthened architecture docs with a local runtime implementation guide
-
-## What Is Next
-Next milestone is the Modal execution slice:
-- wire a real `ModalRuntime` implementation for SGLang refresh hooks
-- add dataset-backed rollout/reward fixtures for bigger local loops
-- introduce learner artifact checkpoints with compatibility checks and resumability
-- begin a Modal-clustered smoke test plan aligned to `multinode-training-guide` patterns
+- Add a thin, documented real `platform` implementation path that maps callback contracts to Modal deployment behavior without changing Monarch core interfaces.
+- Add a compact integration scenario for mixed `GRPO` and `GSPO` sweeps with separate run namespaces.
+- Keep the same loop working and add more confidence checks around prompt-group shaping and candidate version naming.

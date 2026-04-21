@@ -62,4 +62,16 @@ Run a local demo:
 uv run python -m cusorl.demo --iterations 3 --batch-size 2 --algorithm grpo
 ```
 
+To resume a run, rerun with the same `--run-id`:
+
+```bash
+uv run python -m cusorl.demo --iterations 10 --batch-size 3 --run-id local-demo --resume
+```
+
+To force a fresh training pass with a matching run id, disable resume:
+
+```bash
+uv run python -m cusorl.demo --iterations 3 --batch-size 2 --run-id local-demo --no-resume
+```
+
 That command runs the first real training cycle end-to-end and writes run artifacts under `/tmp/cusorl`.

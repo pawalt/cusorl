@@ -30,7 +30,18 @@ def parse_args() -> argparse.Namespace:
         choices=[algorithm.value for algorithm in LearningAlgorithm],
         default=LearningAlgorithm.GRPO.value,
     )
+    parser.add_argument(
+        "--workspace-root",
+        default="/tmp/cusorl",
+        help="Local workspace for manifests, checkpoints, and run metadata.",
+    )
     parser.add_argument("--algorithm-group-size", type=int, default=1)
+    parser.add_argument(
+        "--resume",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Resume from checkpoint if it exists for this run id.",
+    )
     parser.add_argument("--run-id", default="local-demo")
     return parser.parse_args()
 
@@ -44,7 +55,7 @@ def main() -> None:
         random_seed=33,
     )
     rollout_backend = ToyRolloutBackend(learner=learner)
-    store = ModalArtifactStore(Path("/tmp/cusorl"))
+    store = ModalArtifactStore(Path(args.workspace_root))
     registry = AdapterRegistry(artifact_store=store)
     runner = ExperimentRunner(
         ExperimentRunnerConfig(
@@ -83,13 +94,17 @@ def main() -> None:
             learning_rate=0.2,
             promotion_threshold=0.0,
             target_actions=("good", "bad"),
+            resume=args.resume,
         )
     )
 
     print(f"run_id={result.run_id}")
     print(f"active_adapter={result.active_adapter_version}")
     print(f"iterations={result.iterations}")
-    print(f"final_reward={result.metrics[-1].mean_reward:.4f}")
+    if result.metrics:
+        print(f"final_reward={result.metrics[-1].mean_reward:.4f}")
+    else:
+        print("final_reward=not_run")
 
 
 if __name__ == "__main__":

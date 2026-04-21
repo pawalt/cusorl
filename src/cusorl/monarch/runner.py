@@ -5,12 +5,14 @@ from __future__ import annotations
 import itertools
 import random
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from cusorl.learning.policy import SimplePolicyLearner
 from cusorl.learning.trajectory import RolloutEpisode
 from cusorl.monarch.models import (
     LearningAlgorithm,
+    RunCheckpoint,
     RunIterationMetric,
     RunResult,
     RunSpec,
@@ -53,15 +55,23 @@ class ExperimentRunner:
         self.config.learner.learning_rate = spec.learning_rate
         self.config.learner._rng = random.Random(spec.run_seed)
 
-        current = self._get_active_or_seed(spec, run_id)
+        current, start_iteration, best_reward = self._get_or_resume(spec, run_id)
         active_version = current.adapter_version
-        best_reward = float("-inf")
         metrics: list[RunIterationMetric] = []
         algorithm = spec.algorithm
         should_repeat = algorithm != LearningAlgorithm.BASIC
         group_size = spec.algorithm_group_size if should_repeat else 1
 
-        for iteration in range(1, spec.max_iterations + 1):
+        if start_iteration > spec.max_iterations:
+            return RunResult(
+                run_id=run_id,
+                state=RunState.COMPLETED,
+                iterations=0,
+                active_adapter_version=active_version,
+                metrics=[],
+            )
+
+        for iteration in range(start_iteration, spec.max_iterations + 1):
             prompt_batch = tuple(
                 self._make_prompt_batch(
                     prompts=spec.prompts,
@@ -187,14 +197,66 @@ class ExperimentRunner:
                     promoted=bool(should_promote),
                 )
             )
+            self._write_checkpoint(
+                spec=spec,
+                run_id=run_id,
+                active_adapter_version=active_version,
+                iterations_completed=iteration,
+                best_reward=best_reward,
+                next_iteration=iteration + 1,
+            )
 
         return RunResult(
             run_id=run_id,
             state=RunState.COMPLETED,
-            iterations=spec.max_iterations,
+            iterations=len(metrics),
             active_adapter_version=active_version,
             metrics=metrics,
         )
+
+    def _get_or_resume(
+        self,
+        spec: RunSpec,
+        run_id: str,
+    ) -> tuple[AdapterManifest, int, float]:
+        if not spec.resume:
+            return self._get_active_or_seed(spec, run_id), 1, float("-inf")
+
+        checkpoint = self.config.artifact_store.read_run_checkpoint(
+            tenant_id=spec.tenant_id,
+            project_id=spec.project_id,
+            run_id=run_id,
+        )
+        if checkpoint is None:
+            return self._get_active_or_seed(spec, run_id), 1, float("-inf")
+
+        manifest = self.config.registry.get_adapter(
+            tenant_id=spec.tenant_id,
+            project_id=spec.project_id,
+            base_model_family=spec.base_model_family,
+            adapter_version=checkpoint.active_adapter_version,
+        )
+        if manifest is None:
+            raise ValueError(
+                "Resumed run references missing active adapter"
+            )
+        if manifest.base_model_family != spec.base_model_family:
+            raise ValueError("Resumed run base model family mismatch")
+        if manifest.base_checkpoint_hash != spec.base_checkpoint_hash:
+            raise ValueError("Resumed run base checkpoint mismatch")
+        if manifest.lora.rank != spec.lora_rank:
+            raise ValueError("Resumed run LoRA rank mismatch")
+        if manifest.lora.alpha != spec.lora_alpha:
+            raise ValueError("Resumed run LoRA alpha mismatch")
+        if manifest.lora.dropout != spec.lora_dropout:
+            raise ValueError("Resumed run LoRA dropout mismatch")
+        if manifest.training_run_id is not None and manifest.training_run_id != run_id:
+            raise ValueError("Resumed run references a different run id")
+
+        saved_state = self.config.artifact_store.read_weights(manifest)
+        if isinstance(saved_state, dict) and "weights" in saved_state:
+            self.config.learner.restore_state(saved_state["weights"])
+        return manifest, checkpoint.next_iteration, checkpoint.best_reward
 
     def _next_adapter_version(
         self,
@@ -275,6 +337,40 @@ class ExperimentRunner:
             ),
             training_run_id=run_id,
         )
+
+    def _write_checkpoint(
+        self,
+        spec: RunSpec,
+        run_id: str,
+        active_adapter_version: str,
+        iterations_completed: int,
+        best_reward: float,
+        next_iteration: int,
+    ) -> None:
+        existing = self.config.artifact_store.read_run_checkpoint(
+            tenant_id=spec.tenant_id,
+            project_id=spec.project_id,
+            run_id=run_id,
+        )
+        checkpoint = RunCheckpoint(
+            run_id=run_id,
+            tenant_id=spec.tenant_id,
+            project_id=spec.project_id,
+            base_model_family=spec.base_model_family,
+            base_checkpoint_hash=spec.base_checkpoint_hash,
+            algorithm=spec.algorithm,
+            run_seed=spec.run_seed,
+            lora_rank=spec.lora_rank,
+            lora_alpha=spec.lora_alpha,
+            lora_dropout=spec.lora_dropout,
+            iterations_target=spec.max_iterations,
+            iterations_completed=iterations_completed,
+            next_iteration=next_iteration,
+            active_adapter_version=active_adapter_version,
+            best_reward=best_reward,
+            created_at=existing.created_at if existing else None,
+        )
+        self.config.artifact_store.write_run_checkpoint(checkpoint)
 
     @staticmethod
     def _make_prompt_batch(

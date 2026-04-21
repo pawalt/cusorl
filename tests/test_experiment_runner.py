@@ -1,11 +1,11 @@
 from collections.abc import Sequence
+from pathlib import Path
 
 from cusorl.learning import SimplePolicyLearner
 from cusorl.learning.trajectory import RolloutChoice
 from cusorl.monarch.models import RunSpec
 from cusorl.monarch.registry import AdapterRegistry
 from cusorl.monarch.runner import ExperimentRunner, ExperimentRunnerConfig
-from cusorl.platform.modal import NoopModalRuntime
 from cusorl.rewards import KeywordReward
 from cusorl.schemas import (
     AdapterArtifact,
@@ -41,6 +41,20 @@ class FixedRolloutBackend:
             )
             for prompt in prompts
         ]
+
+
+class RecordingModalRuntime:
+    """Runtime stub capturing serving and metric side effects."""
+
+    def __init__(self) -> None:
+        self.refresh_calls: list[str] = []
+        self.metrics_calls: list[dict[str, object]] = []
+
+    def refresh_adapter(self, manifest) -> None:
+        self.refresh_calls.append(manifest.adapter_version)
+
+    def publish_metrics(self, run_id: str, metrics: dict[str, object]) -> None:
+        self.metrics_calls.append({"run_id": run_id, "metric": metrics})
 
 
 def build_manifest(
@@ -81,10 +95,42 @@ def build_manifest(
     )
 
 
-def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
+def _base_run_spec(
+    run_id: str,
+    max_iterations: int,
+) -> RunSpec:
+    return RunSpec(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        base_model_family="glm47",
+        base_checkpoint_hash="sha256:base",
+        run_seed=42,
+        lora_rank=16,
+        lora_alpha=16,
+        lora_dropout=0.0,
+        prompts=("prompt-1", "prompt-2"),
+        episodes_per_iteration=2,
+        max_iterations=max_iterations,
+        learning_rate=0.1,
+        promotion_threshold=0.0,
+        target_actions=("good", "bad"),
+        run_id=run_id,
+    )
+
+
+def _build_test_runner(
+    tmp_path: Path,
+) -> tuple[
+    ModalArtifactStore,
+    AdapterRegistry,
+    SimplePolicyLearner,
+    RecordingModalRuntime,
+    ExperimentRunner,
+]:
     store = ModalArtifactStore(tmp_path / "workspace")
     registry = AdapterRegistry(store)
     learner = SimplePolicyLearner(action_space=("good", "bad"))
+    runtime = RecordingModalRuntime()
     runner = ExperimentRunner(
         ExperimentRunnerConfig(
             rollout_backend=FixedRolloutBackend("good"),
@@ -95,29 +141,16 @@ def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
             learner=learner,
             registry=registry,
             artifact_store=store,
-            modal_runtime=NoopModalRuntime(),
+            modal_runtime=runtime,
         )
     )
+    return store, registry, learner, runtime, runner
 
-    result = runner.run(
-        RunSpec(
-            tenant_id="tenant-a",
-            project_id="project-b",
-            base_model_family="glm47",
-            base_checkpoint_hash="sha256:base",
-            run_seed=42,
-            lora_rank=16,
-            lora_alpha=16,
-            lora_dropout=0.0,
-            prompts=("prompt-1", "prompt-2"),
-            episodes_per_iteration=2,
-            max_iterations=1,
-            learning_rate=0.1,
-            promotion_threshold=0.0,
-            target_actions=("good", "bad"),
-            run_id="run-demo",
-        )
-    )
+
+def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
+    store, registry, _learner, runtime, runner = _build_test_runner(tmp_path)
+
+    result = runner.run(_base_run_spec("run-demo", max_iterations=1))
 
     assert result.state.value == "completed"
     assert result.iterations == 1
@@ -126,12 +159,20 @@ def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
     active = registry.get_active("tenant-a", "project-b", "glm47")
     assert active is not None
     assert active.state == AdapterLifecycleState.ACTIVE
+    assert runtime.refresh_calls
+    assert runtime.metrics_calls
+
+    checkpoint = store.read_run_checkpoint(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        run_id="run-demo",
+    )
+    assert checkpoint is not None
+    assert checkpoint.iterations_completed == 1
 
 
 def test_existing_active_is_archived_when_promoted(tmp_path) -> None:
-    store = ModalArtifactStore(tmp_path / "workspace")
-    registry = AdapterRegistry(store)
-    learner = SimplePolicyLearner(action_space=("good", "bad"))
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
 
     registry.register(
         build_manifest(
@@ -142,50 +183,59 @@ def test_existing_active_is_archived_when_promoted(tmp_path) -> None:
             state=AdapterLifecycleState.ACTIVE,
         )
     )
-
-    runner = ExperimentRunner(
-        ExperimentRunnerConfig(
-            rollout_backend=FixedRolloutBackend("good"),
-            reward_function=KeywordReward(
-                expectations={"prompt-1": "good", "prompt-2": "good"},
-                default=0.0,
-            ),
-            learner=learner,
-            registry=registry,
-            artifact_store=store,
-            modal_runtime=NoopModalRuntime(),
-        )
-    )
-
-    result = runner.run(
-        RunSpec(
-            tenant_id="tenant-a",
-            project_id="project-b",
-            base_model_family="glm47",
-            base_checkpoint_hash="sha256:base",
-            run_seed=42,
-            lora_rank=16,
-            lora_alpha=16,
-            lora_dropout=0.0,
-            prompts=("prompt-1", "prompt-2"),
-            episodes_per_iteration=2,
-            max_iterations=1,
-            learning_rate=0.1,
-            promotion_threshold=0.0,
-            target_actions=("good", "bad"),
-            run_id="run-demo",
-        )
-    )
+    runner.run(_base_run_spec("run-demo", max_iterations=1))
 
     active = registry.get_active("tenant-a", "project-b", "glm47")
     assert active is not None
     assert active.adapter_version == "run-demo-iter001"
 
-    existing = [
+    archived = [
         manifest
         for manifest in registry.list_adapters("tenant-a", "project-b", "glm47")
         if manifest.adapter_version == "existing-active"
     ]
-    assert len(existing) == 1
-    assert existing[0].state == AdapterLifecycleState.ARCHIVED
-    assert result.iterations == 1
+    assert len(archived) == 1
+    assert archived[0].state == AdapterLifecycleState.ARCHIVED
+
+
+def test_experiment_runner_resumes_from_checkpoint(tmp_path) -> None:
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
+    spec = _base_run_spec("run-resume", max_iterations=1)
+    first = runner.run(spec)
+
+    assert first.iterations == 1
+    assert first.active_adapter_version == "run-resume-iter001"
+    runtime.refresh_calls.clear()
+    runtime.metrics_calls.clear()
+
+    resumed = runner.run(spec.model_copy(update={"max_iterations": 3}))
+    assert resumed.iterations == 2
+    assert resumed.active_adapter_version == "run-resume-iter003"
+    assert runtime.refresh_calls
+
+    checkpoint = store.read_run_checkpoint(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        run_id="run-resume",
+    )
+    assert checkpoint is not None
+    assert checkpoint.iterations_completed == 3
+    assert checkpoint.next_iteration == 4
+
+
+def test_experiment_runner_rejects_resume_mismatch(tmp_path) -> None:
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
+    spec = _base_run_spec("run-mismatch", max_iterations=1)
+    runner.run(spec)
+
+    mismatched_spec = spec.model_copy(
+        update={
+            "lora_rank": 8,
+        }
+    )
+    try:
+        runner.run(mismatched_spec)
+    except ValueError as error:
+        assert "LoRA rank mismatch" in str(error)
+    else:
+        raise AssertionError("Expected resume configuration mismatch to fail")
