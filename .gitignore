@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+dist/
+build/
+*.egg-info/
+
+# Local env and secrets
+.env
+.env.*
+.modal.env
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+
+# Runtime artifacts should live on Modal volumes, not in git
+artifacts/
+data/
+checkpoints/
+models/

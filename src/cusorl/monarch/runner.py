@@ -1,0 +1,299 @@
+"""Core training run executor for Monarch orchestration."""
+
+from __future__ import annotations
+
+import itertools
+import random
+from dataclasses import dataclass
+from uuid import uuid4
+
+from cusorl.learning.policy import SimplePolicyLearner
+from cusorl.learning.trajectory import RolloutEpisode
+from cusorl.monarch.models import (
+    LearningAlgorithm,
+    RunIterationMetric,
+    RunResult,
+    RunSpec,
+    RunState,
+)
+from cusorl.monarch.registry import AdapterRegistry
+from cusorl.platform.modal import ModalRuntime
+from cusorl.rewards import RewardFunction
+from cusorl.schemas import (
+    AdapterArtifact,
+    AdapterLifecycleState,
+    AdapterManifest,
+    LoraConfig,
+)
+from cusorl.serving import RolloutBackend
+from cusorl.storage import ModalArtifactStore
+
+
+@dataclass
+class ExperimentRunnerConfig:
+    """Injected dependencies for a training run."""
+
+    rollout_backend: RolloutBackend
+    reward_function: RewardFunction
+    learner: SimplePolicyLearner
+    registry: AdapterRegistry
+    artifact_store: ModalArtifactStore
+    modal_runtime: ModalRuntime
+
+
+class ExperimentRunner:
+    """Execute one end-to-end run loop for a tenant/project."""
+
+    def __init__(self, config: ExperimentRunnerConfig) -> None:
+        self.config = config
+
+    def run(self, spec: RunSpec) -> RunResult:
+        run_id = spec.run_id or uuid4().hex[:12]
+        adapter_family = spec.base_model_family
+        self.config.learner.learning_rate = spec.learning_rate
+        self.config.learner._rng = random.Random(spec.run_seed)
+
+        current = self._get_active_or_seed(spec, run_id)
+        active_version = current.adapter_version
+        best_reward = float("-inf")
+        metrics: list[RunIterationMetric] = []
+        algorithm = spec.algorithm
+        should_repeat = algorithm != LearningAlgorithm.BASIC
+        group_size = spec.algorithm_group_size if should_repeat else 1
+
+        for iteration in range(1, spec.max_iterations + 1):
+            prompt_batch = tuple(
+                self._make_prompt_batch(
+                    prompts=spec.prompts,
+                    batch_size=spec.get_batch_size(),
+                    group_size=group_size,
+                    should_repeat=should_repeat,
+                )
+            )
+            rollout = self.config.rollout_backend.generate(
+                prompts=prompt_batch,
+                adapter_version=active_version,
+                iteration=iteration,
+            )
+            episodes: list[RolloutEpisode] = []
+            for choice in rollout:
+                reward = self.config.reward_function.score(
+                    choice.prompt,
+                    choice.action,
+                    {
+                        "run_id": run_id,
+                        "iteration": iteration,
+                        "adapter_version": active_version,
+                    },
+                )
+                group_id = (
+                    choice.prompt if algorithm != LearningAlgorithm.BASIC else None
+                )
+                episodes.append(
+                    RolloutEpisode(
+                        prompt=choice.prompt,
+                        action=choice.action,
+                        action_index=choice.action_index,
+                        probabilities=choice.probabilities,
+                        reward=reward,
+                        adapter_version=active_version,
+                        iteration=iteration,
+                        group_id=group_id,
+                    )
+                )
+
+            train_metrics = self.config.learner.train_step(
+                episodes=episodes,
+                algorithm=algorithm,
+                metadata={"group_key": spec.rollout_group_key},
+            )
+            next_version = self._next_adapter_version(spec, run_id, iteration)
+            candidate_manifest = self._build_manifest(
+                spec=spec,
+                run_id=run_id,
+                adapter_version=next_version,
+                parent_version=active_version,
+                training_state=AdapterLifecycleState.CANDIDATE,
+            )
+            self.config.artifact_store.write_weights(
+                candidate_manifest,
+                self.config.learner.serialize_state(),
+            )
+            self.config.registry.register(candidate_manifest)
+
+            should_promote = train_metrics["mean_reward"] >= spec.promotion_threshold
+            if should_promote:
+                active = self.config.registry.get_active(
+                    tenant_id=spec.tenant_id,
+                    project_id=spec.project_id,
+                    base_model_family=adapter_family,
+                )
+                if (
+                    active is not None
+                    and active.adapter_version != next_version
+                ):
+                    self.config.registry.transition(
+                        tenant_id=spec.tenant_id,
+                        project_id=spec.project_id,
+                        base_model_family=adapter_family,
+                        adapter_version=active.adapter_version,
+                        new_state=AdapterLifecycleState.ARCHIVED,
+                    )
+                candidate_manifest = self.config.registry.transition(
+                    tenant_id=spec.tenant_id,
+                    project_id=spec.project_id,
+                    base_model_family=adapter_family,
+                    adapter_version=next_version,
+                    new_state=AdapterLifecycleState.ACTIVE,
+                )
+                active_version = candidate_manifest.adapter_version
+                self.config.modal_runtime.refresh_adapter(candidate_manifest)
+
+            if train_metrics["mean_reward"] > best_reward:
+                best_reward = train_metrics["mean_reward"]
+
+            metric_record = {
+                "iteration": iteration,
+                "run_id": run_id,
+                "tenant_id": spec.tenant_id,
+                "project_id": spec.project_id,
+                "base_model_family": spec.base_model_family,
+                "active_adapter_version": active_version,
+                "candidate_adapter_version": next_version,
+                "mean_reward": train_metrics["mean_reward"],
+                "loss": train_metrics["loss"],
+                "sample_count": train_metrics["sample_count"],
+                "promoted": bool(should_promote),
+                "best_reward": best_reward,
+                "algorithm": algorithm.value,
+            }
+            self.config.modal_runtime.publish_metrics(
+                run_id=run_id,
+                metrics=metric_record,
+            )
+            self.config.artifact_store.append_run_metric(
+                tenant_id=spec.tenant_id,
+                project_id=spec.project_id,
+                run_id=run_id,
+                payload=metric_record,
+            )
+            metrics.append(
+                RunIterationMetric(
+                    iteration=iteration,
+                    mean_reward=train_metrics["mean_reward"],
+                    loss=train_metrics["loss"],
+                    adapter_version=active_version,
+                    sample_count=train_metrics["sample_count"],
+                    promoted=bool(should_promote),
+                )
+            )
+
+        return RunResult(
+            run_id=run_id,
+            state=RunState.COMPLETED,
+            iterations=spec.max_iterations,
+            active_adapter_version=active_version,
+            metrics=metrics,
+        )
+
+    def _next_adapter_version(
+        self,
+        spec: RunSpec,
+        run_id: str,
+        iteration: int,
+    ) -> str:
+        prefix = spec.adapter_version_prefix or f"{run_id}"
+        return f"{prefix}-iter{iteration:03d}"
+
+    def _get_active_or_seed(self, spec: RunSpec, run_id: str) -> AdapterManifest:
+        existing = self.config.registry.get_active(
+            tenant_id=spec.tenant_id,
+            project_id=spec.project_id,
+            base_model_family=spec.base_model_family,
+        )
+        if existing is not None:
+            state = self.config.artifact_store.read_weights(existing)
+            if isinstance(state, dict) and "weights" in state:
+                self.config.learner.restore_state(state["weights"])
+            return existing
+
+        base_adapter_version = f"{run_id}-seed"
+        seed_manifest = self._build_manifest(
+            spec=spec,
+            run_id=run_id,
+            adapter_version=base_adapter_version,
+            parent_version=None,
+            training_state=AdapterLifecycleState.ACTIVE,
+        )
+        self.config.artifact_store.write_weights(
+            seed_manifest,
+            self.config.learner.serialize_state(),
+        )
+        self.config.registry.register(seed_manifest)
+        self.config.modal_runtime.refresh_adapter(seed_manifest)
+        return seed_manifest
+
+    def _build_manifest(
+        self,
+        spec: RunSpec,
+        run_id: str,
+        adapter_version: str,
+        parent_version: str | None,
+        training_state: AdapterLifecycleState,
+    ) -> AdapterManifest:
+        return AdapterManifest(
+            tenant_id=spec.tenant_id,
+            project_id=spec.project_id,
+            adapter_version=adapter_version,
+            parent_version=parent_version,
+            base_model_family=spec.base_model_family,
+            base_checkpoint_hash=spec.base_checkpoint_hash,
+            state=training_state,
+            backend="megatron",
+            serving_target="sglang",
+            artifact=AdapterArtifact(
+                volume_name="rl-artifacts",
+                volume_path="/".join(
+                    [
+                        "tenants",
+                        spec.tenant_id,
+                        "projects",
+                        spec.project_id,
+                        "base-models",
+                        spec.base_model_family,
+                        "adapters",
+                        adapter_version,
+                    ]
+                ),
+                manifest_id=adapter_version,
+            ),
+            lora=LoraConfig(
+                rank=spec.lora_rank,
+                alpha=spec.lora_alpha,
+                dropout=spec.lora_dropout,
+                target_modules=spec.lora_target_modules,
+            ),
+            training_run_id=run_id,
+        )
+
+    @staticmethod
+    def _make_prompt_batch(
+        prompts: tuple[str, ...],
+        batch_size: int,
+        group_size: int,
+        should_repeat: bool,
+    ) -> list[str]:
+        if not prompts:
+            prompts = ("hello",)
+
+        if should_repeat:
+            group_size = max(1, group_size)
+        else:
+            group_size = 1
+
+        prompt_cycle = itertools.cycle(prompts)
+        batch: list[str] = []
+
+        while len(batch) < batch_size:
+            batch.extend(next(prompt_cycle) for _ in range(group_size))
+        return batch[:batch_size]

@@ -1,0 +1,65 @@
+# cusorl
+
+`cusorl` is the initial scaffold for a Modal-native reinforcement learning framework with:
+
+- Monarch as the orchestrator
+- Megatron-LM as the learner backend
+- SGLang as the inference server
+- Modal volumes as the backing store for large training artifacts
+
+## Repository workflow
+
+- Use `jj` for local version control.
+- Use Git/GitHub as the remote and CI surface.
+- Use `uv` for Python environments, locking, and command execution.
+
+## Quick start
+
+```bash
+uv sync
+uv run pytest
+```
+
+If you need Modal access in this environment:
+
+```bash
+source ~/.codex/modal.env
+export MODAL_ENVIRONMENT=peyton-agents
+```
+
+## Layout
+
+- [docs/README.md](./docs/README.md): architecture and planning docs
+- `src/cusorl/`: Python package
+- `tests/`: unit tests
+- `.github/workflows/ci.yml`: CI entrypoint
+
+## Current scope
+
+This scaffold intentionally focuses on:
+
+- versioned schemas
+- Modal volume path conventions
+- a testable Python package layout
+- CI and local developer workflow
+- algorithm-specific local learner updates (`basic`, `grpo`, `gspo`) through a deterministic core
+
+Recent updates now include a testable local RL runtime:
+
+- rollout generation abstraction
+- reward plugin contracts
+- adapter manifest registry with lifecycle transitions
+- a local policy learner that trains and emits adapter artifacts
+- end-to-end experiment runner
+- local promotion policy with active/archived transitions
+- execution-plane boundary for Modal with a no-op default runtime
+
+You can also run explicit algorithm modes from code via `RunSpec.algorithm` (`basic`, `grpo`, `gspo`).
+
+Run a local demo:
+
+```bash
+uv run python -m cusorl.demo --iterations 3 --batch-size 2
+```
+
+That command runs the first real training cycle end-to-end and writes run artifacts under `/tmp/cusorl`.
