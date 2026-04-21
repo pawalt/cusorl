@@ -92,4 +92,6 @@ To force a fresh training pass with a matching run id, disable resume:
 uv run python -m cusorl.demo --iterations 3 --batch-size 2 --run-id local-demo --no-resume
 ```
 
+`--no-resume` still seeds from the current active lineage for that base model family, so if that lineage is already used by another run id, use a new `--run-id` to avoid adapter version collisions.
+
 That command runs the first real training cycle end-to-end and writes run artifacts under `/tmp/cusorl`.
