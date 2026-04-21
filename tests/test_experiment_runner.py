@@ -7,7 +7,12 @@ from cusorl.monarch.registry import AdapterRegistry
 from cusorl.monarch.runner import ExperimentRunner, ExperimentRunnerConfig
 from cusorl.platform.modal import NoopModalRuntime
 from cusorl.rewards import KeywordReward
-from cusorl.schemas import AdapterLifecycleState
+from cusorl.schemas import (
+    AdapterArtifact,
+    AdapterLifecycleState,
+    AdapterManifest,
+    LoraConfig,
+)
 from cusorl.storage import ModalArtifactStore
 
 
@@ -36,6 +41,44 @@ class FixedRolloutBackend:
             )
             for prompt in prompts
         ]
+
+
+def build_manifest(
+    tenant_id: str,
+    project_id: str,
+    base_model_family: str,
+    adapter_version: str,
+    state: AdapterLifecycleState,
+) -> AdapterManifest:
+    return AdapterManifest(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        adapter_version=adapter_version,
+        parent_version=None,
+        base_model_family=base_model_family,
+        base_checkpoint_hash="sha256:base",
+        state=state,
+        backend="megatron",
+        serving_target="sglang",
+        artifact=AdapterArtifact(
+            volume_name="rl-artifacts",
+            volume_path="/".join(
+                [
+                    "tenants",
+                    tenant_id,
+                    "projects",
+                    project_id,
+                    "base-models",
+                    base_model_family,
+                    "adapters",
+                    adapter_version,
+                ]
+            ),
+            manifest_id=adapter_version,
+        ),
+        lora=LoraConfig(rank=16, alpha=16, dropout=0.0),
+        training_run_id="seeded",
+    )
 
 
 def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
@@ -70,11 +113,11 @@ def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
             episodes_per_iteration=2,
             max_iterations=1,
             learning_rate=0.1,
-                promotion_threshold=0.0,
-                target_actions=("good", "bad"),
-                run_id="run-demo",
-            )
+            promotion_threshold=0.0,
+            target_actions=("good", "bad"),
+            run_id="run-demo",
         )
+    )
 
     assert result.state.value == "completed"
     assert result.iterations == 1
@@ -83,3 +126,66 @@ def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
     active = registry.get_active("tenant-a", "project-b", "glm47")
     assert active is not None
     assert active.state == AdapterLifecycleState.ACTIVE
+
+
+def test_existing_active_is_archived_when_promoted(tmp_path) -> None:
+    store = ModalArtifactStore(tmp_path / "workspace")
+    registry = AdapterRegistry(store)
+    learner = SimplePolicyLearner(action_space=("good", "bad"))
+
+    registry.register(
+        build_manifest(
+            tenant_id="tenant-a",
+            project_id="project-b",
+            base_model_family="glm47",
+            adapter_version="existing-active",
+            state=AdapterLifecycleState.ACTIVE,
+        )
+    )
+
+    runner = ExperimentRunner(
+        ExperimentRunnerConfig(
+            rollout_backend=FixedRolloutBackend("good"),
+            reward_function=KeywordReward(
+                expectations={"prompt-1": "good", "prompt-2": "good"},
+                default=0.0,
+            ),
+            learner=learner,
+            registry=registry,
+            artifact_store=store,
+            modal_runtime=NoopModalRuntime(),
+        )
+    )
+
+    result = runner.run(
+        RunSpec(
+            tenant_id="tenant-a",
+            project_id="project-b",
+            base_model_family="glm47",
+            base_checkpoint_hash="sha256:base",
+            run_seed=42,
+            lora_rank=16,
+            lora_alpha=16,
+            lora_dropout=0.0,
+            prompts=("prompt-1", "prompt-2"),
+            episodes_per_iteration=2,
+            max_iterations=1,
+            learning_rate=0.1,
+            promotion_threshold=0.0,
+            target_actions=("good", "bad"),
+            run_id="run-demo",
+        )
+    )
+
+    active = registry.get_active("tenant-a", "project-b", "glm47")
+    assert active is not None
+    assert active.adapter_version == "run-demo-iter001"
+
+    existing = [
+        manifest
+        for manifest in registry.list_adapters("tenant-a", "project-b", "glm47")
+        if manifest.adapter_version == "existing-active"
+    ]
+    assert len(existing) == 1
+    assert existing[0].state == AdapterLifecycleState.ARCHIVED
+    assert result.iterations == 1
