@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from cusorl.gsm8k import (
+    _parse_remote_dataset_reference,
     build_gsm8k_task_bundle,
     parse_gsm8k_reference,
 )
@@ -41,3 +42,14 @@ def test_build_gsm8k_task_bundle_from_local_json(tmp_path: Path) -> None:
         for prompt in prompts
     )
     assert list(target_actions) == ["0", "0"]
+
+
+def test_parse_remote_dataset_reference() -> None:
+    assert _parse_remote_dataset_reference("hf://datasets/openai/gsm8k") == (
+        "openai/gsm8k",
+        None,
+    )
+    assert _parse_remote_dataset_reference("hf://datasets/openai/gsm8k/main") == (
+        "openai/gsm8k",
+        "main",
+    )

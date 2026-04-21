@@ -69,6 +69,8 @@ def _load_remote_gsm8k_records(
     split: str,
     seed: int,
     max_examples: int | None,
+    dataset_name: str = "gsm8k",
+    dataset_config: str | None = None,
 ) -> list[dict[str, Any]]:
     try:
         from datasets import load_dataset
@@ -78,12 +80,42 @@ def _load_remote_gsm8k_records(
             "Install with `uv add datasets` or pass --dataset-path."
         ) from exc
 
-    dataset = load_dataset("gsm8k", "main", split=split)
+    if dataset_config is None:
+        try:
+            dataset = load_dataset(dataset_name, split=split)
+        except ValueError as exc:
+            # Some datasets require an explicit config. default to the common `main`.
+            if "Config name is missing" in str(exc):
+                dataset = load_dataset(dataset_name, "main", split=split)
+            else:
+                raise
+    else:
+        dataset = load_dataset(dataset_name, dataset_config, split=split)
     if max_examples is not None and max_examples < len(dataset):
         rng = Random(seed)
         indexes = rng.sample(range(len(dataset)), max_examples)
         return dataset.select(indexes)  # type: ignore[return-value]
     return list(dataset)
+
+
+def _parse_remote_dataset_reference(dataset_path: str) -> tuple[str, str | None]:
+    if not dataset_path.startswith("hf://datasets/"):
+        raise ValueError("Expected dataset reference beginning with 'hf://datasets/'")
+
+    body = dataset_path[len("hf://datasets/") :].strip("/")
+    if "/" in body:
+        dataset_id, *extra = body.split("/")
+        dataset_id = dataset_id.strip()
+        if not dataset_id:
+            raise ValueError("Invalid remote dataset reference")
+        dataset_id = f"{dataset_id}/{extra[0]}" if extra else dataset_id
+        config = extra[1] if len(extra) > 1 else None
+    else:
+        raise ValueError("Remote dataset reference requires <org>/<name>, e.g. hf://datasets/openai/gsm8k")
+
+    if not dataset_id:
+        raise ValueError("Invalid remote dataset reference")
+    return dataset_id, config
 
 
 def build_gsm8k_task_bundle(
@@ -104,6 +136,15 @@ def build_gsm8k_task_bundle(
             split=split,
             seed=seed,
             max_examples=max_examples,
+        )
+    elif isinstance(dataset_path, str) and dataset_path.startswith("hf://datasets/"):
+        dataset_name, dataset_config = _parse_remote_dataset_reference(dataset_path)
+        records = _load_remote_gsm8k_records(
+            split=split,
+            seed=seed,
+            max_examples=max_examples,
+            dataset_name=dataset_name,
+            dataset_config=dataset_config,
         )
     else:
         records = _read_local_gsm8k_records(Path(dataset_path))
