@@ -106,13 +106,24 @@ class ModalArtifactStore:
             / run_id
         )
 
+    def run_checkpoint_root_path(
+        self,
+        tenant_id: str,
+        project_id: str,
+        run_id: str,
+    ) -> Path:
+        return self._local(self.layout.checkpoint_root(tenant_id, project_id, run_id))
+
     def run_checkpoint_path(
         self,
         tenant_id: str,
         project_id: str,
         run_id: str,
     ) -> Path:
-        return self.run_root_path(tenant_id, project_id, run_id) / "checkpoint.json"
+        return (
+            self.run_checkpoint_root_path(tenant_id, project_id, run_id)
+            / "checkpoint.json"
+        )
 
     def write_manifest(self, manifest: AdapterManifest) -> Path:
         payload = manifest.model_dump(mode="json")

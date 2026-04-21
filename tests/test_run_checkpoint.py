@@ -33,3 +33,12 @@ def test_run_checkpoint_roundtrip(tmp_path) -> None:
     assert loaded.base_model_family == "glm47"
     assert loaded.best_reward == 0.42
     assert loaded.next_iteration == 3
+
+
+def test_checkpoint_path_is_run_scoped(tmp_path) -> None:
+    store = ModalArtifactStore(tmp_path / "workspace")
+
+    checkpoint_path = store.run_checkpoint_path("tenant-a", "project-b", "run-ckpt")
+    assert str(checkpoint_path).endswith(
+        "/tenants/tenant-a/projects/project-b/runs/run-ckpt/checkpoints/checkpoint.json"
+    )

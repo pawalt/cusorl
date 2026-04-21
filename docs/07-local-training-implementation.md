@@ -63,6 +63,13 @@ Prompt source
 
 This is intentionally a prototype of algorithm shape, not a scientific replacement for production GRPO/GSPO implementations.
 
+The CLI supports each algorithm directly:
+
+```bash
+uv run python -m cusorl.demo --algorithm grpo --iterations 6 --batch-size 4
+uv run python -m cusorl.demo --algorithm gspo --iterations 6 --batch-size 4
+```
+
 The goal is to have an API and test surface that can later swap in a full Megatron learner backend while preserving control-plane contracts.
 
 ## How this maps to the target product

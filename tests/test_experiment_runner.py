@@ -3,7 +3,7 @@ from pathlib import Path
 
 from cusorl.learning import SimplePolicyLearner
 from cusorl.learning.trajectory import RolloutChoice
-from cusorl.monarch.models import RunSpec
+from cusorl.monarch.models import LearningAlgorithm, RunSpec
 from cusorl.monarch.registry import AdapterRegistry
 from cusorl.monarch.runner import ExperimentRunner, ExperimentRunnerConfig
 from cusorl.rewards import KeywordReward
@@ -63,6 +63,8 @@ def build_manifest(
     base_model_family: str,
     adapter_version: str,
     state: AdapterLifecycleState,
+    *,
+    training_run_id: str = "seeded",
 ) -> AdapterManifest:
     return AdapterManifest(
         tenant_id=tenant_id,
@@ -91,7 +93,7 @@ def build_manifest(
             manifest_id=adapter_version,
         ),
         lora=LoraConfig(rank=16, alpha=16, dropout=0.0),
-        training_run_id="seeded",
+        training_run_id=training_run_id,
     )
 
 
@@ -239,3 +241,27 @@ def test_experiment_runner_rejects_resume_mismatch(tmp_path) -> None:
         assert "LoRA rank mismatch" in str(error)
     else:
         raise AssertionError("Expected resume configuration mismatch to fail")
+
+
+def test_experiment_runner_rejects_resume_algorithm_mismatch(tmp_path) -> None:
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
+    spec = _base_run_spec("run-algo", max_iterations=1)
+    runner.run(spec)
+    try:
+        runner.run(spec.model_copy(update={"algorithm": LearningAlgorithm.GSPO}))
+    except ValueError as error:
+        assert "algorithm mismatch" in str(error)
+    else:
+        raise AssertionError("Expected resume algorithm mismatch to fail")
+
+
+def test_experiment_runner_rejects_resume_seed_mismatch(tmp_path) -> None:
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
+    spec = _base_run_spec("run-seed", max_iterations=1)
+    runner.run(spec)
+    try:
+        runner.run(spec.model_copy(update={"run_seed": 999}))
+    except ValueError as error:
+        assert "seed mismatch" in str(error)
+    else:
+        raise AssertionError("Expected resume run seed mismatch to fail")

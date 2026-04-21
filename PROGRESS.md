@@ -17,19 +17,22 @@ Build a working Monarch-first training slice where most logic is local, testable
 - Resume is now artifact-driven:
   - each iteration writes a `RunCheckpoint`
   - runner restores learner state and resumes at `next_iteration` when `run_id` matches an existing checkpoint
-  - config mismatches (base model family, LoRA rank/alpha/dropout) fail fast
+  - config mismatches (base model family, LoRA rank/alpha/dropout, seed, algorithm, active state) fail fast
 
 ## What Changed In This Milestone
 
 - Added `RunCheckpoint` model and checkpoint persistence in `ModalArtifactStore`.
 - Added resume-aware runner path (`ExperimentRunner._get_or_resume`) with learner state restoration.
 - Added checkpoint validation before resume and per-iteration checkpoint writes.
+- Added checkpoint path layout to match run-scoped checkpoint roots from volume layout.
 - Extended demo CLI with:
   - `--workspace-root`
   - `--resume / --no-resume`
 - Added regression tests:
   - resume continuation
   - checkpoint mismatch rejection
+  - algorithm mismatch rejection
+  - seed mismatch rejection
   - runtime callback recordings
   - run checkpoint round-trip
 

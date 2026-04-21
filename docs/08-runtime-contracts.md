@@ -34,6 +34,16 @@ Because both are protocol methods, local execution tests use a recording stub an
 
 Monarch writes this checkpoint after each completed iteration.
 
+Resume invariants are strict on resume:
+
+- `base_model_family` must match
+- `base_checkpoint_hash` must match
+- `LoRA` rank, alpha, dropout must match
+- run seed and algorithm must match
+- the referenced adapter must still be `active` in the registry
+
+If any invariant diverges, run resumption fails fast with a clear error.
+
 This gives deterministic local replay semantics without tying orchestration logic to any remote service state.
 
 ## Promotion path

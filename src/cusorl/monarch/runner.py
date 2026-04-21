@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import itertools
 import random
+import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from uuid import uuid4
 
 from cusorl.learning.policy import SimplePolicyLearner
@@ -228,6 +228,23 @@ class ExperimentRunner:
             run_id=run_id,
         )
         if checkpoint is None:
+            active = self.config.registry.get_active(
+                tenant_id=spec.tenant_id,
+                project_id=spec.project_id,
+                base_model_family=spec.base_model_family,
+            )
+            if (
+                active is not None
+                and active.training_run_id == run_id
+            ):
+                saved_state = self.config.artifact_store.read_weights(active)
+                if isinstance(saved_state, dict) and "weights" in saved_state:
+                    self.config.learner.restore_state(saved_state["weights"])
+                next_iteration = self._infer_next_iteration_from_manifest(
+                    active.adapter_version,
+                    run_id,
+                )
+                return active, next_iteration, float("-inf")
             return self._get_active_or_seed(spec, run_id), 1, float("-inf")
 
         manifest = self.config.registry.get_adapter(
@@ -250,6 +267,12 @@ class ExperimentRunner:
             raise ValueError("Resumed run LoRA alpha mismatch")
         if manifest.lora.dropout != spec.lora_dropout:
             raise ValueError("Resumed run LoRA dropout mismatch")
+        if manifest.state != AdapterLifecycleState.ACTIVE:
+            raise ValueError("Resumed run references non-active adapter")
+        if checkpoint.algorithm != spec.algorithm:
+            raise ValueError("Resumed run algorithm mismatch")
+        if checkpoint.run_seed != spec.run_seed:
+            raise ValueError("Resumed run seed mismatch")
         if manifest.training_run_id is not None and manifest.training_run_id != run_id:
             raise ValueError("Resumed run references a different run id")
 
@@ -371,6 +394,18 @@ class ExperimentRunner:
             created_at=existing.created_at if existing else None,
         )
         self.config.artifact_store.write_run_checkpoint(checkpoint)
+
+    @staticmethod
+    def _infer_next_iteration_from_manifest(
+        adapter_version: str,
+        run_id: str,
+    ) -> int:
+        if adapter_version == f"{run_id}-seed":
+            return 1
+        match = re.search(r"-iter(\d+)$", adapter_version)
+        if match is None:
+            return 1
+        return int(match.group(1)) + 1
 
     @staticmethod
     def _make_prompt_batch(
