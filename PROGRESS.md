@@ -33,6 +33,31 @@ Modal verification status for the clustered adapter:
 - reran the clustered job with `gpu="H100:8"` and `rdma=True`
 - that rerun is intended to verify SGLang kernel initialization plus dynamic LoRA load on the rollout node
 
+## 2026-04-21: Startup Adapter Reload for Fresh SGLang Servers
+
+The clustered Modal shape exposed a real coordination bug between the trainer and rollout server. When a run reused an already-active adapter from the registry, the learner state restored correctly, but a freshly started SGLang server had never seen that adapter. The first rollout call therefore failed even though the registry state looked valid.
+
+I fixed this in `ExperimentRunner` by refreshing the active adapter into the execution runtime whenever a run:
+
+- resumes from an active manifest,
+- restores from a run checkpoint,
+- or reuses an existing compatible active adapter on a fresh startup.
+
+I also added test coverage to separate two different behaviors:
+
+- incompatible or incomplete active state falls back to a fresh seed adapter,
+- compatible active state is reloaded into serving before the next rollout iteration begins.
+
+Validation:
+
+- `uv run ruff check src tests examples`
+- `uv run pytest -q`
+
+Result:
+
+- lint passes
+- `39 passed, 1 skipped`
+
 ## 2026-04-21: Modal Run Logging + HF Secret Wiring
 
 I added explicit training telemetry to the Modal runtime path so runs now emit meaningful progress in the Modal logs:

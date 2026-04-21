@@ -243,6 +243,7 @@ class ExperimentRunner:
                 and active.training_run_id == run_id
             ):
                 self._restore_learner_from_manifest(spec=spec, manifest=active)
+                self.config.modal_runtime.refresh_adapter(active)
                 next_iteration = self._infer_next_iteration_from_manifest(
                     active.adapter_version,
                     run_id,
@@ -280,6 +281,7 @@ class ExperimentRunner:
             raise ValueError("Resumed run references a different run id")
 
         self._restore_learner_from_manifest(spec=spec, manifest=manifest)
+        self.config.modal_runtime.refresh_adapter(manifest)
         return manifest, checkpoint.next_iteration, checkpoint.best_reward
 
     def _next_adapter_version(
@@ -301,6 +303,7 @@ class ExperimentRunner:
             try:
                 self._validate_manifest_compatibility(spec=spec, manifest=existing)
                 self._restore_learner_from_manifest(spec=spec, manifest=existing)
+                self.config.modal_runtime.refresh_adapter(existing)
                 return existing
             except ValueError:
                 pass

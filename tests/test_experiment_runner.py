@@ -134,7 +134,12 @@ def build_manifest(
             ),
             manifest_id=adapter_version,
         ),
-        lora=LoraConfig(rank=16, alpha=16, dropout=0.0),
+        lora=LoraConfig(
+            rank=16,
+            alpha=16,
+            dropout=0.0,
+            target_modules=("qkv",),
+        ),
         training_run_id=training_run_id,
     )
 
@@ -218,20 +223,20 @@ def test_experiment_runner_publishes_active_candidate(tmp_path) -> None:
 def test_existing_active_is_archived_when_promoted(tmp_path) -> None:
     store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
 
-    registry.register(
-        build_manifest(
-            tenant_id="tenant-a",
-            project_id="project-b",
-            base_model_family="glm47",
-            adapter_version="existing-active",
-            state=AdapterLifecycleState.ACTIVE,
-        )
+    existing_manifest = build_manifest(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        base_model_family="glm47",
+        adapter_version="existing-active",
+        state=AdapterLifecycleState.ACTIVE,
     )
+    registry.register(existing_manifest)
     runner.run(_base_run_spec("run-demo", max_iterations=1))
 
     active = registry.get_active("tenant-a", "project-b", "glm47")
     assert active is not None
     assert active.adapter_version == "run-demo-iter001"
+    assert runtime.refresh_calls == ["run-demo-seed", "run-demo-iter001"]
 
     archived = [
         manifest
@@ -240,6 +245,27 @@ def test_existing_active_is_archived_when_promoted(tmp_path) -> None:
     ]
     assert len(archived) == 1
     assert archived[0].state == AdapterLifecycleState.ARCHIVED
+
+
+def test_existing_active_is_reloaded_before_new_iterations(tmp_path) -> None:
+    store, registry, learner, runtime, runner = _build_test_runner(tmp_path)
+
+    existing_manifest = build_manifest(
+        tenant_id="tenant-a",
+        project_id="project-b",
+        base_model_family="glm47",
+        adapter_version="existing-active",
+        state=AdapterLifecycleState.ACTIVE,
+    )
+    registry.register(existing_manifest)
+    store.write_weights(
+        existing_manifest,
+        learner.serialize_state(checkpoint_root=None),
+    )
+
+    runner.run(_base_run_spec("run-demo", max_iterations=1))
+
+    assert runtime.refresh_calls == ["existing-active", "run-demo-iter001"]
 
 
 def test_isolated_tenants_keep_separate_runs_and_artifacts(tmp_path) -> None:

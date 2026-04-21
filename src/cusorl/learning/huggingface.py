@@ -113,10 +113,17 @@ class HuggingFacePolicyLearner:
 
     @staticmethod
     def _load_modules() -> dict[str, Any]:
+        import peft.import_utils as peft_import_utils
+        import peft.tuners.lora.torchao as peft_torchao
         import torch
         from peft import LoraConfig, TaskType, get_peft_model
         from torch.nn import functional as torch_functional
         from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        # Some serving-oriented images pull in torchao versions that PEFT rejects.
+        # CUSoRL does not rely on torchao-backed LoRA layers, so disable that path.
+        peft_import_utils.is_torchao_available = lambda: False
+        peft_torchao.is_torchao_available = lambda: False
 
         return {
             "torch": torch,
