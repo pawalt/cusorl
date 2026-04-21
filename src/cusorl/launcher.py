@@ -155,6 +155,12 @@ class TrainingLaunchPlan:
             target_actions=self.target_actions,
         )
 
+    def to_payload(self) -> dict[str, Any]:
+        """Serialize to a transport-friendly mapping."""
+        payload = self.__dict__.copy()
+        payload["workspace_root"] = str(payload["workspace_root"])
+        return payload
+
 
 def run_training_plan(
     plan: TrainingLaunchPlan | Mapping[str, Any],

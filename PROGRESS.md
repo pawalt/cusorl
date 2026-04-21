@@ -32,6 +32,16 @@ The run returned a completed `RunResult` with `run_id=qwen2.5-0.5b-modal-smoke` 
 
 I also fixed the function resource contract by setting a valid `ephemeral_disk` for this Modal environment.
 
+## 2026-04-21: Reintroduced Typed Launch Plan in Modal Adapter
+
+I restored the typed plan construction in the Modal adapter entrypoint:
+
+- `main()` now builds `TrainingLaunchPlan` directly (typed surface remains).
+- the plan is serialized to a transport payload via a dedicated `to_payload()` helper.
+- the remote function still receives a serializable mapping and calls `run_training_plan(...)`.
+
+This keeps your type-safe API preference while preserving successful remote deserialization in Modal.
+
 ## 2026-04-21: Host Launch Helpers + Modal Adapter Example
 
 I added an importable host-layer API in `src/cusorl/launcher.py` so callers can launch runs without importing Modal:
